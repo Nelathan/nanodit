@@ -1,5 +1,5 @@
-# a4 with the split read, the meta channels held at unit RMS, and long skips from block i to block 23 - i into the meta channels; 6000 steps, against the first 6000 steps of a4-ref-1ep. Fields: scripts/train.py Config.
-name = "a4-held-meta-skips-6k"
+# a4 with the split read, the meta channels held at unit RMS, long skips from block i to block 23 - i into the meta channels, and the slice starting at the linear skip c(t)·x_t; 6000 steps, against a4-held-meta-skips-6k and a4-linear-skip-6k: do the two gains add (PLAN G11, K1). Fields: scripts/train.py Config.
+name = "a4-held-meta-skips-linear-skip-6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"

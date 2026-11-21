@@ -33,7 +33,7 @@ def test_the_first_step_moves_only_what_the_zero_gates_leave_a_gradient():
     matrices = {n: p.detach().clone() for n, p in model.named_parameters() if id(p) in tracked}
     train_step(model, optimizers, *batch(0))
     change = {n: ((model.get_parameter(n).float() - before.float()).norm() / before.float().norm()).item() for n, before in matrices.items()}
-    # F = x_t at init: the loss reaches the shared projection through the gate rows, and nothing else, since the
+    # F = c(t)·x_t at init: the loss reaches the shared projection through the gate rows, and nothing else, since the
     # patch embed fills meta channels that no gate lets into F yet; every other tracked matrix sits behind a zero
     # gate: its gradient is exactly zero, so its random frame (or its full space) catches nothing and it does not move
     stepped = {n for n, p in model.named_parameters() if "moment" in optimizers[0].state.get(p, {})}

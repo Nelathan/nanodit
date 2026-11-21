@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, patchify, rope_angles, unpatchify
+from nanodit.model import BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -34,10 +34,21 @@ def test_patchify_places_each_latent_pixel_in_its_token_and_channel():
     assert torch.equal(unpatchify(tokens, h, w), x)
 
 
-def test_output_is_the_input_at_init(model, prompt):
-    """The stream's first 128 channels start as the input patch and the zero gates add nothing, so F = x_t: v = 0."""
-    x = torch.randn(3, 2, 64, 64)
-    assert torch.equal(model(x, torch.rand(3), prompt), x)
+def test_output_is_the_linear_prediction_at_init(model, prompt):
+    """The stream's first 128 channels start as c(t)·x_t and the zero gates add nothing, so F = c(t)·x_t."""
+    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
+    assert torch.allclose(model(x, t, prompt), linear_skip(t)[:, None, None, None] * x, rtol=1e-6)
+
+
+def test_the_linear_skip_is_the_regression_of_the_target_on_the_input():
+    """For unit-variance latents, c(t) is the slope of T = x_t - v on x_t: the trunk is left only the part of the
+    target that is not a multiple of its input."""
+    gen = torch.Generator().manual_seed(0)
+    x, eps = torch.randn(2, 1_000_000, generator=gen)
+    for t in (0.1, 0.5, 0.84):
+        x_t = (1 - t) * x + t * eps
+        T = x_t - (eps - x)
+        assert abs((T * x_t).sum() / x_t.square().sum() - linear_skip(torch.tensor(t))) < 0.01
 
 
 def test_patch_embed_fills_the_meta_channels_only(model):

@@ -76,6 +76,12 @@ def unpatchify(tokens: Tensor, h: int, w: int) -> Tensor:
     return F.pixel_shuffle(tokens.transpose(1, 2).reshape(-1, TOKEN_DIM, h, w), PATCH)
 
 
+def linear_skip(t: Tensor) -> Tensor:
+    """c(t) = 2(1 - t)² / ((1 - t)² + t²): the slope of the target x_t - v regressed on x_t for unit-variance latents,
+    2 at t = 0, 1 at t = 0.5, 0 at t = 1 (topics/prediction-target.md)."""
+    return 2 * (1 - t) ** 2 / ((1 - t) ** 2 + t**2)
+
+
 def timestep_sinusoid(t: Tensor) -> Tensor:
     freqs = torch.exp(-math.log(10000.0) * torch.arange(TIME_DIM // 2, device=t.device) / (TIME_DIM // 2))
     args = 1000.0 * t[:, None] * freqs  # t in [0, 1]
@@ -237,7 +243,7 @@ class DiT(nn.Module):
         assert any(kind.mixer == "attn" for kind in kinds), "the caption reaches the network only through attention"
         self.width = width
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
-        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry the patch unchanged
+        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
         self.blocks = nn.ModuleList(Block(width, kind) for kind in kinds)
@@ -281,7 +287,8 @@ class DiT(nn.Module):
         mod = self.ada(c).view(-1, N_MOD, self.width)
         rope = rope_angles(h, w, x.device)
 
-        tokens = torch.cat([tokens, hold(self.patch_embed(tokens))], dim=-1)
+        # the slice starts at the best linear prediction c(t)·x_t; the meta channels embed x_t itself
+        tokens = torch.cat([linear_skip(t).to(dtype)[:, None, None] * tokens, hold(self.patch_embed(tokens))], dim=-1)
         saved, receivers = [], len(self.blocks) - len(self.skips)
         for i, block in enumerate(self.blocks):
             if i >= receivers:
