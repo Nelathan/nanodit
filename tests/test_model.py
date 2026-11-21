@@ -244,6 +244,16 @@ def test_the_meta_channels_stay_at_unit_rms_after_every_block(model, prompt):
         torch.testing.assert_close(out[..., TOKEN_DIM:].square().mean(-1), torch.ones(out.shape[:2]), rtol=0, atol=1e-4)
 
 
+def test_the_long_skips_start_closed_and_once_open_carry_the_early_blocks_forward(model, prompt):
+    open_gates(model)
+    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
+    assert all((w == 0).all() for w in model.skips)
+    closed = model(x, t, prompt)
+    for w in model.skips:
+        w.data.fill_(1.0)
+    assert not torch.allclose(model(x, t, prompt), closed)
+
+
 def test_a_conv_block_writes_all_channels(prompt):
     change, _ = conv_block_change(prompt)
     assert change[..., :TOKEN_DIM].abs().amax((0, 1)).gt(0).all() and change[..., TOKEN_DIM:].abs().amax((0, 1)).gt(0).all()

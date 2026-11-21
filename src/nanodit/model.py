@@ -241,6 +241,8 @@ class DiT(nn.Module):
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
         self.blocks = nn.ModuleList(Block(width, kind) for kind in kinds)
+        # long skips: the meta channels after block i are added before block depth - 1 - i, by a per-channel weight
+        self.skips = nn.ParameterList(nn.Parameter(torch.zeros(width - TOKEN_DIM)) for _ in range(depth // 2))
         self.refiner = nn.ModuleList(CaptionRefinerBlock() for _ in range(REFINER_DEPTH))
         self.init_weights()
 
@@ -280,6 +282,12 @@ class DiT(nn.Module):
         rope = rope_angles(h, w, x.device)
 
         tokens = torch.cat([tokens, hold(self.patch_embed(tokens))], dim=-1)
-        for block in self.blocks:
+        saved, receivers = [], len(self.blocks) - len(self.skips)
+        for i, block in enumerate(self.blocks):
+            if i >= receivers:
+                skip = self.skips[i - receivers] * saved.pop()
+                tokens = torch.cat([tokens[..., :TOKEN_DIM], hold(tokens[..., TOKEN_DIM:] + skip)], dim=-1)
             tokens = block(tokens, mod, rope, text_tokens, prompt.mask, h, w)
+            if i < len(self.skips):
+                saved.append(tokens[..., TOKEN_DIM:])
         return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()
