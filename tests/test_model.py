@@ -224,6 +224,16 @@ def conv_block_change(prompt, poke=None):
     return first, seen["stream_out"] - seen["stream_in"]
 
 
+def test_a_branch_reads_the_slice_raw_and_the_meta_channels_at_unit_rms(model):
+    x = torch.randn(1, 4, model.width)
+    scale = torch.zeros(1, model.width)
+    read = model.blocks[0].read(x, scale)
+    assert torch.equal(read[..., :TOKEN_DIM], x[..., :TOKEN_DIM])
+    louder = x.clone()
+    louder[..., TOKEN_DIM:] *= 10
+    torch.testing.assert_close(model.blocks[0].read(louder, scale), read)
+
+
 def test_a_conv_block_writes_all_channels(prompt):
     change, _ = conv_block_change(prompt)
     assert change[..., :TOKEN_DIM].abs().amax((0, 1)).gt(0).all() and change[..., TOKEN_DIM:].abs().amax((0, 1)).gt(0).all()

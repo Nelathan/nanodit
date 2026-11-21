@@ -137,7 +137,7 @@ class Block(nn.Module):
         B, N, _ = x.shape
         scale_a, gate_a, scale_m, gate_m = (mod + self.table).unbind(1)
 
-        y = F.rms_norm(x, (self.width,)) * (1 + scale_a[:, None])
+        y = self.read(x, scale_a)
         if self.is_conv:
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
             read = self.conv((b * v).transpose(1, 2).reshape(B, self.width, h, w)).flatten(2).transpose(1, 2)
@@ -152,8 +152,13 @@ class Block(nn.Module):
             q, k = apply_rope(q_normed, *rope), apply_rope(self.k_norm(k), *rope)
             x = x + gate_a[:, None] * self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y)))
 
-        y = F.rms_norm(x, (self.width,)) * (1 + scale_m[:, None])
+        y = self.read(x, scale_m)
         return x + gate_m[:, None] * self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y)))
+
+    def read(self, x: Tensor, scale: Tensor) -> Tensor:
+        """A branch's read of the stream: the slice raw, at the prediction's scale, the meta channels normed on their
+        own, so the slice's share of the read does not shrink as the meta part grows."""
+        return torch.cat([x[..., :TOKEN_DIM], F.rms_norm(x[..., TOKEN_DIM:], (self.width - TOKEN_DIM,))], dim=-1) * (1 + scale[:, None])
 
     def joint_read(self, q: Tensor, q_normed: Tensor, k: Tensor, v: Tensor, text: Tensor, mask: Tensor) -> Tensor:
         """Each head's read over [image keys, caption keys], RMS-normed per head with no gain and scaled by the share of its mass the null key leaves: softmax with a null key of logit b and value 0 is
