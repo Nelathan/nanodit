@@ -1,5 +1,5 @@
-# a4 with the split read: each branch reads the slice raw and the meta channels normed on their own; 6000 steps, against the first 6000 steps of a4-ref-1ep. Fields: scripts/train.py Config.
-name = "a4-split-read-6k"
+# a4 with the split read and the meta channels held at unit RMS after every write; 6000 steps, against the first 6000 steps of a4-ref-1ep. Fields: scripts/train.py Config.
+name = "a4-held-meta-6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"

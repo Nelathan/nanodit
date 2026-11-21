@@ -234,6 +234,16 @@ def test_a_branch_reads_the_slice_raw_and_the_meta_channels_at_unit_rms(model):
     torch.testing.assert_close(model.blocks[0].read(louder, scale), read)
 
 
+def test_the_meta_channels_stay_at_unit_rms_after_every_block(model, prompt):
+    open_gates(model)
+    outs = []
+    for block in model.blocks:
+        block.register_forward_hook(lambda module, args, out: outs.append(out))
+    model(torch.randn(3, 2, 64, 64), torch.rand(3), prompt)
+    for out in outs:
+        torch.testing.assert_close(out[..., TOKEN_DIM:].square().mean(-1), torch.ones(out.shape[:2]), rtol=0, atol=1e-4)
+
+
 def test_a_conv_block_writes_all_channels(prompt):
     change, _ = conv_block_change(prompt)
     assert change[..., :TOKEN_DIM].abs().amax((0, 1)).gt(0).all() and change[..., TOKEN_DIM:].abs().amax((0, 1)).gt(0).all()
