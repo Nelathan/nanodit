@@ -17,12 +17,6 @@ def sample_t(batch: int, shift: float, device: torch.device | None = None, sigma
     return torch.sigmoid(sigma * torch.randn(batch, device=device) + math.log(shift))
 
 
-def t_quantiles(n: int, shift: float) -> Tensor:
-    """The midpoints of `n` equal-probability bins of the unit-sigma `sample_t`: a fixed t grid."""
-    p = (torch.arange(n, dtype=torch.float64) + 0.5) / n
-    return torch.sigmoid(torch.special.ndtri(p) + math.log(shift)).float()
-
-
 def t_uniform(n: int) -> Tensor:
     """The midpoints of `n` equal bins of t: a fixed grid that weights t as the sampler's evenly spaced steps do."""
     return (torch.arange(n, dtype=torch.float64) + 0.5).div(n).float()

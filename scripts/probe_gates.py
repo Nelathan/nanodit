@@ -14,8 +14,10 @@ import torch
 from safetensors.torch import load_file
 
 from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, timestep_sinusoid
-from nanodit.objective import t_quantiles
-from train import SCORE_SHIFT, SCORE_TS, Config, build_model
+from nanodit.objective import t_uniform
+from train import Config, build_model
+
+PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
 
 @torch.no_grad()
@@ -25,7 +27,7 @@ def main(run_dir: str, step: int) -> None:
         cfg = Config(**tomllib.load(f))
     model = build_model(cfg, torch.device("cpu"), torch.float32)
     model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
-    t = t_quantiles(SCORE_TS, SCORE_SHIFT)
+    t = t_uniform(PROBE_TS)
     mod = model.ada(model.time_mlp(timestep_sinusoid(t))).view(len(t), N_MOD, model.width)
     shared = mod[:, list(GATE_ROWS)]
     print("shared projection's gates, RMS: " + " / ".join(f"{g.square().mean().sqrt():.3f}" for g in shared.unbind(1)))

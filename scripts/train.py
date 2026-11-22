@@ -21,13 +21,13 @@ from usuitrack.polar import unit_polar
 
 from nanodit.data import Stream, pad_sequences, read_rows
 from nanodit.model import BlockType, DiT, Prompt
-from nanodit.objective import band_energy, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, t_quantiles, t_uniform, target
+from nanodit.objective import BAND_NAMES, band_energy, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
 from nanodit.sampler import euler_sample
 
 T_BUCKETS = 10
-SCORE_TS = 10  # the score's t grid: equal-probability bins of the shift-1 logit-normal, whatever t the run trains on (SPEC §8)
-SCORE_SHIFT = 1.0
+SCORE_DRAWS = 10  # t per score row, uniform on (0, 1), fixed by the eval seed, whatever t the run trains on (SPEC §8)
+SCORE_BINS = 10  # the score's loss by t: equal bins of t
 WANDB_BUCKETS = 5  # wandb shows 5 buckets: the train.jsonl and score jsonl series have 10
 
 
@@ -136,46 +136,51 @@ def evaluate(model, decoder, prompt, cfg: Config, step: int, run_dir: Path, devi
     wandb.log({"eval": wandb.Image(str(path), caption="prompts row-major in eval_prompts.txt order")}, step=step)
 
 
-def score_rows(path: str, resolution: int, seed: int) -> tuple[torch.Tensor, Prompt, torch.Tensor]:
-    """A score set's latents, prompts and noise, one draw per row shared by every t."""
+def score_rows(path: str, resolution: int, seed: int) -> tuple[torch.Tensor, Prompt, torch.Tensor, torch.Tensor]:
+    """A score set's latents, prompts, noise and t, the same every time for a seed: one noise draw per row, shared by
+    its SCORE_DRAWS t, drawn uniformly on (0, 1) [rows, SCORE_DRAWS]."""
     x, prompt = read_rows(path, resolution)
-    return x, prompt, torch.randn(x.shape, generator=torch.Generator().manual_seed(seed))
+    generator = torch.Generator().manual_seed(seed)
+    noise = torch.randn(x.shape, generator=generator)
+    return x, prompt, noise, torch.rand(len(x), SCORE_DRAWS, generator=generator, dtype=torch.float64).float()
 
 
 @torch.no_grad()
 def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict:
-    """The loss on fixed rows, each with its caption and fixed noise, at every t of a fixed grid: one number
-    comparable across steps and runs, and its value at each t. The same for R² (`explained_variance`), per t and
-    over the grid, and per band of spatial frequency (`objective.BAND_EDGES`): one minus the band's share of the clean-latent
-    error over its share of the latents' energy. And the decoder-weighted loss, the loss at alpha 1 (`spectral_weight`):
-    the image's error up to a scale, comparable within one resolution."""
-    energy, per_t, decoded, band_errors = x.float().square().mean().item(), [], [], []
-    band_energies = band_energy(x.float()).mean(0).tolist()
-    for t_value in ts.tolist():
-        total, total_decoded, bands = 0.0, 0.0, 0.0
+    """The loss on fixed rows, each with its caption, its fixed noise and its fixed t `ts` [rows, draws]: the mean over
+    every row and draw, an estimate at t uniform on (0, 1), as the sampler weighs t, comparable across steps and runs;
+    and its mean in each of SCORE_BINS equal bins of t. The same for R² (`explained_variance`), over all and per bin,
+    and per band of spatial frequency (`objective.BAND_EDGES`): one minus the band's share of the clean-latent error
+    over its share of the latents' energy. And the decoder-weighted loss, the loss at alpha 1 (`spectral_weight`): the
+    image's error up to a scale, comparable within one resolution."""
+    losses, decoded = torch.zeros(ts.shape), torch.zeros(ts.shape)
+    band_errors = torch.zeros(*ts.shape, len(BAND_NAMES))
+    for k in range(ts.shape[1]):
         for i in range(0, len(x), batch):
             xb, eb = x[i : i + batch].to(device, torch.float32), noise[i : i + batch].to(device)
             pb = prompt.rows(i, i + batch).to(device, torch.float32)
-            t = torch.full((len(xb),), t_value, device=device)
+            t = ts[i : i + batch, k].to(device)
             x_t = noisy(xb, eb, t)
             out = model(x_t, t, pb)
-            total += per_sample_loss(out, xb, eb, x_t).sum()
-            total_decoded += per_sample_loss(out, xb, eb, x_t, alpha=1.0).sum()
-            bands += band_energy(t_value * (out - target(xb, eb, x_t))).sum(0)  # the clean estimate's error x0_hat - x
-        per_t.append(float(total) / len(x))
-        decoded.append(float(total_decoded) / len(x))
-        band_errors.append((bands / len(x)).tolist())
-    errors = [loss * t_value**2 for loss, t_value in zip(per_t, ts.tolist())]
-    by_band_by_t = [[1 - e / b for e, b in zip(row, band_energies)] for row in band_errors]
+            losses[i : i + batch, k] = per_sample_loss(out, xb, eb, x_t).cpu()
+            decoded[i : i + batch, k] = per_sample_loss(out, xb, eb, x_t, alpha=1.0).cpu()
+            band_errors[i : i + batch, k] = band_energy(t.view(-1, 1, 1, 1) * (out - target(xb, eb, x_t))).cpu()  # the clean estimate's error x0_hat - x
+    energy, band_energies = x.float().square().mean().item(), band_energy(x.float()).mean(0)
+    errors = losses * ts.square()  # the clean-latent error of each row and draw
+    bins = (ts * SCORE_BINS).long().clamp(max=SCORE_BINS - 1)
+
+    def by_bin(values: torch.Tensor) -> list:
+        return [values[bins == j].mean(0) for j in range(SCORE_BINS)]
+
     return dict(
-        loss=sum(per_t) / len(per_t),
-        loss_by_t=per_t,
-        loss_decoder=sum(decoded) / len(decoded),
-        loss_decoder_by_t=decoded,
-        r2=1 - sum(errors) / len(errors) / energy,
-        r2_by_t=[1 - error / energy for error in errors],
-        r2_by_band=[sum(col) / len(col) for col in zip(*by_band_by_t)],
-        r2_by_band_by_t=by_band_by_t,
+        loss=losses.mean().item(),
+        loss_by_t=[v.item() for v in by_bin(losses)],
+        loss_decoder=decoded.mean().item(),
+        loss_decoder_by_t=[v.item() for v in by_bin(decoded)],
+        r2=1 - errors.mean().item() / energy,
+        r2_by_t=[1 - v.item() / energy for v in by_bin(errors)],
+        r2_by_band=(1 - band_errors.flatten(0, 1).mean(0) / band_energies).tolist(),
+        r2_by_band_by_t=[(1 - v / band_energies).tolist() for v in by_bin(band_errors)],
     )
 
 
@@ -222,16 +227,13 @@ def wandb_scalars(record: dict, by_t: dict) -> dict:
     return scalars | {f"usuitrack/{key}": v for key, v in record["usui"].items()}
 
 
-def wandb_scores(held_out: dict, lunara: dict, uniform: dict, lunara_uniform: dict) -> dict:
-    """The scores' loss and R², per grid one group, `eval/` and `eval_uniform/`, the held-out set's bare and
-    Lunara's as `lunara_<key>`; and the held-out uniform loss by t, the means of neighbouring grid points, one fifth of
-    the grid each, under `eval_uniform_by_t/t<lo>-<hi>`. The records keep the rest."""
-    flat = {}
-    for group, scores in (("eval", (held_out, lunara)), ("eval_uniform", (uniform, lunara_uniform))):
-        for prefix, record in zip(("", "lunara_"), scores):
-            flat |= {f"{group}/{prefix}{key}": record[key] for key in ("loss", "r2")}
-    size = SCORE_TS // WANDB_BUCKETS
-    return flat | {f"eval_uniform_by_t/t{bucket_label(i)}": sum(uniform["loss_by_t"][i * size : (i + 1) * size]) / size for i in range(WANDB_BUCKETS)}
+def wandb_scores(held_out: dict, lunara: dict) -> dict:
+    """The scores' loss and R² under `eval/`, the held-out set's bare and Lunara's as `lunara_<key>`; and the
+    held-out loss by t, the means of neighbouring bins, one fifth of t each, under `eval_by_t/t<lo>-<hi>`. The records
+    keep the rest."""
+    flat = {f"eval/{prefix}{key}": record[key] for prefix, record in (("", held_out), ("lunara_", lunara)) for key in ("loss", "r2")}
+    size = SCORE_BINS // WANDB_BUCKETS
+    return flat | {f"eval_by_t/t{bucket_label(i)}": sum(held_out["loss_by_t"][i * size : (i + 1) * size]) / size for i in range(WANDB_BUCKETS)}
 
 
 def wandb_weights(weights: dict) -> dict:
@@ -334,7 +336,6 @@ def main(config_path: str) -> None:
     eval_prompt, decoder = embed_prompts(prompts_path.read_text().splitlines()), load_decoder(device)
     eval_keys = pq.read_table(cfg.eval_set, columns=["key"])["key"].to_pylist()
     assert stream.excluded.issuperset(eval_keys), "the eval rows are in the training stream"
-    score_ts, uniform_ts = t_quantiles(SCORE_TS, SCORE_SHIFT), t_uniform(SCORE_TS)
     eval_rows = score_rows(cfg.eval_set, cfg.resolution, cfg.eval_seed)
     lunara_rows = score_rows(cfg.lunara_set, cfg.lunara_resolution, cfg.eval_seed)
 
@@ -365,16 +366,12 @@ def main(config_path: str) -> None:
         paused = time.perf_counter()
         if step % cfg.eval_every == 0 or step == last:
             evaluate(model, decoder, eval_prompt, cfg, step, run_dir, device)
-            scores = score(model, *eval_rows, score_ts, cfg.micro_batch, device)
-            lunara = score(model, *lunara_rows, score_ts, cfg.micro_batch, device)
-            uniform = score(model, *eval_rows, uniform_ts, cfg.micro_batch, device)
-            lunara_uniform = score(model, *lunara_rows, uniform_ts, cfg.micro_batch, device)
+            scores = score(model, *eval_rows, cfg.micro_batch, device)
+            lunara = score(model, *lunara_rows, cfg.micro_batch, device)
             weights = weight_reads(model, optimizers[0])
-            append_jsonl(run_dir / "score.jsonl", dict(step=step, t=score_ts.tolist()) | scores | dict(weights=weights))
-            append_jsonl(run_dir / "score_lunara.jsonl", dict(step=step, t=score_ts.tolist()) | lunara)
-            append_jsonl(run_dir / "score_uniform.jsonl", dict(step=step, t=uniform_ts.tolist()) | uniform)
-            append_jsonl(run_dir / "score_lunara_uniform.jsonl", dict(step=step, t=uniform_ts.tolist()) | lunara_uniform)
-            wandb.log(wandb_scores(scores, lunara, uniform, lunara_uniform) | wandb_weights(weights), step=step)
+            append_jsonl(run_dir / "score.jsonl", dict(step=step) | scores | dict(weights=weights))
+            append_jsonl(run_dir / "score_lunara.jsonl", dict(step=step) | lunara)
+            wandb.log(wandb_scores(scores, lunara) | wandb_weights(weights), step=step)
         if step % cfg.checkpoint_every == 0 or step == last:
             save_checkpoint(model, optimizers, step, run_dir)
         interval.start += time.perf_counter() - paused  # img/s counts training time only

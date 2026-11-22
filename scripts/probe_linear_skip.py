@@ -14,8 +14,10 @@ import torch
 from safetensors.torch import load_file
 
 from nanodit.data import read_rows
-from nanodit.objective import noisy, t_quantiles, target
-from train import SCORE_SHIFT, SCORE_TS, Config, build_model
+from nanodit.objective import noisy, t_uniform, target
+from train import Config, build_model
+
+PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
 
 def slope(y: torch.Tensor, x: torch.Tensor) -> float:
@@ -34,7 +36,7 @@ def main(run_dir: str, step: int, rows: int) -> None:
     x, prompt = x[:rows].float(), prompt.rows(0, rows).to(torch.device("cpu"), torch.float32)
     print(f"{run.name} step {step}, {rows} held-out rows, latent mean square {x.square().mean():.3f}")
     print("t     | slope true (c−1)  model | linear share true  model | loss model  linear  identity")
-    for t in t_quantiles(SCORE_TS, SCORE_SHIFT):
+    for t in t_uniform(PROBE_TS):
         x_t = noisy(x, noise, t.expand(rows))
         T = target(x, noise, x_t)
         F = model(x_t, t.expand(rows), prompt)

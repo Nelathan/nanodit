@@ -28,9 +28,11 @@ from safetensors.torch import load_file
 
 from nanodit.data import read_rows
 from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, Prompt, unpatchify
-from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_quantiles, target
+from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_uniform, target
 from nanodit.sampler import euler_sample
-from train import SCORE_SHIFT, SCORE_TS, Config, build_model, embed_prompts, load_decoder
+from train import Config, build_model, embed_prompts, load_decoder
+
+PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
 BATCH = 16
 SAMPLE_STEPS = (3, 6, 8, 15)  # of the 30 Euler steps: t = 0.9, 0.8, 0.73, 0.5
@@ -171,7 +173,7 @@ def main(run_dir: str, step: int, out_dir: str, rows: int = 256) -> None:
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)
     noise = torch.randn(x.shape, generator=torch.Generator().manual_seed(cfg.eval_seed))  # the score's noise
     x, prompt, noise = x[:rows], prompt.rows(0, rows), noise[:rows]
-    reads = eval_reads(model, capture, x, prompt, noise, t_quantiles(SCORE_TS, SCORE_SHIFT), device)
+    reads = eval_reads(model, capture, x, prompt, noise, t_uniform(PROBE_TS), device)
     (out / "eval_reads.json").write_text(json.dumps(dict(run=run.name, step=step, rows=rows, bands=BAND_NAMES, reads=reads)))
 
     prompts = (run / "eval_prompts.txt").read_text().splitlines()

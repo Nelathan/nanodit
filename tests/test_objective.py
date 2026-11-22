@@ -5,7 +5,7 @@ import torch
 from conftest import needs_cuda, open_gates
 
 from nanodit.model import Prompt
-from nanodit.objective import PROMPT_DROPOUT, band_energy, drop_prompts, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, sample_t, spectral_weight, t_quantiles, target
+from nanodit.objective import PROMPT_DROPOUT, band_energy, drop_prompts, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, sample_t, spectral_weight, target
 
 
 def test_loss_equals_velocity_error():
@@ -62,13 +62,6 @@ def test_the_weight_charges_a_layout_error_more_than_a_detail_error_of_the_same_
     cost = [per_sample_loss(e, zero, zero, zero, alpha=1.0).item() for e in (coarse, fine)]
     assert cost[0] / cost[1] == pytest.approx(8**1.52, rel=1e-3)
     assert spectral_weight(64, 64, 0.0).eq(1).all() and spectral_weight(64, 64, 1.0).mean().item() == pytest.approx(1)
-
-
-def test_t_quantiles_are_the_training_t_at_equal_probability_steps():
-    torch.manual_seed(0)
-    for shift in (1.0, 3.0):
-        p = (torch.arange(10) + 0.5) / 10
-        assert (t_quantiles(10, shift) - torch.quantile(sample_t(200000, shift), p)).abs().max() < 0.005
 
 
 def test_bucketed_loss():

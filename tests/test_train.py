@@ -17,7 +17,7 @@ from nanodit import data
 from nanodit.data import pad_sequences
 from nanodit.model import DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
 from nanodit.objective import flow_loss as real_flow_loss
-from nanodit.objective import band_energy, noisy, per_sample_loss, t_quantiles, target
+from nanodit.objective import band_energy, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
 
 ROOT = Path(__file__).parent.parent
@@ -147,24 +147,17 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
 
     scores = [json.loads(line) for line in (run / "score.jsonl").read_text().splitlines()]
     assert [s["step"] for s in scores] == [2, 3]  # every eval_every, and the last step: not only the checkpoints
-    assert all(s["t"] == pytest.approx(t_quantiles(10, 1.0).tolist()) for s in scores)  # the shift-1 grid, though the run trains at shift 1.5
     lunara = [json.loads(line) for line in (run / "score_lunara.jsonl").read_text().splitlines()]
     assert [s["step"] for s in lunara] == [2, 3] and all("weights" not in s for s in lunara)
-    for name in ("score_uniform", "score_lunara_uniform"):  # the same sets on the evenly spaced grid
-        uniform = [json.loads(line) for line in (run / f"{name}.jsonl").read_text().splitlines()]
-        assert [s["step"] for s in uniform] == [2, 3] and all(s["t"] == pytest.approx([0.05 + 0.1 * i for i in range(10)]) for s in uniform)
     logged = [(step, data) for step, data in sent if "eval/loss" in data]
     assert [step for step, _ in logged] == [2, 3]
-    held_uniform = [json.loads(line) for line in (run / "score_uniform.jsonl").read_text().splitlines()]
-    lunara_uniform = [json.loads(line) for line in (run / "score_lunara_uniform.jsonl").read_text().splitlines()]
-    for (_, data), s, o, u, ou in zip(logged, scores, lunara, held_uniform, lunara_uniform):  # per grid the loss and R² of both sets; the held-out uniform loss by t in fifths
+    for (_, data), s, o in zip(logged, scores, lunara):  # the loss and R² of both sets; the held-out loss by t in fifths
         assert data["eval/loss"] == s["loss"] and data["eval/r2"] == s["r2"] and data["eval/lunara_loss"] == o["loss"] and data["eval/lunara_r2"] == o["r2"]
-        assert data["eval_uniform/loss"] == u["loss"] and data["eval_uniform/r2"] == u["r2"] and data["eval_uniform/lunara_loss"] == ou["loss"] and data["eval_uniform/lunara_r2"] == ou["r2"]
-        assert data["eval_uniform_by_t/t0.2-0.4"] == pytest.approx((u["loss_by_t"][2] + u["loss_by_t"][3]) / 2)
+        assert data["eval_by_t/t0.2-0.4"] == pytest.approx((s["loss_by_t"][2] + s["loss_by_t"][3]) / 2, nan_ok=True)  # a 3-row set leaves bins empty
         weights = ({"weights/norm": s["weights"]["norm"], "weights/norm_ratio": s["weights"]["norm_ratio"]} | {f"stable_rank/{role}": v for role, v in s["weights"]["stable_rank"].items()}
                    | {f"step_norm/{role}": sum(v) / len(v) for role, v in s["weights"]["step_norm"].items()})
         assert {key: value for key, value in data.items() if key in weights} == weights
-        assert len(data) == 2 * 2 * 2 + 5 + len(weights)  # per grid and set the loss and R², the held-out uniform loss in fifths; the weight reads
+        assert len(data) == 2 * 2 + 5 + len(weights)  # per set the loss and R², the held-out loss in fifths; the weight reads
     for s in scores:  # the ceiling is the init norm: the ratio is at most 1, up to bf16 rounding
         assert 0 < s["weights"]["norm_ratio"] < 1 + 2e-3
         assert {"conv.out", "attn.out", "attn.cross_kv", "ada.1", "patch_embed"} <= set(s["weights"]["stable_rank"])
@@ -174,7 +167,7 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
         assert all(0 <= v <= 1 + 1e-3 for values in s["weights"]["step_norm"].values() for v in values)
         assert s["weights"]["step_norm"]["ada.1"][0] > 0  # the shared projection steps from the first step
     for s in scores:
-        assert len(s["t"]) == len(s["loss_by_t"]) == len(s["r2_by_t"]) == 10
+        assert len(s["loss_by_t"]) == len(s["r2_by_t"]) == 10
 
     evals = [json.loads(line) for line in (run / "eval.jsonl").read_text().splitlines()]
     assert [e["step"] for e in evals] == [2, 3]  # every eval_every, and the last step
@@ -201,32 +194,34 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     fallback.load_state_dict(adam_state)
 
 
-def test_score_is_the_caption_loss_at_each_t_with_each_rows_own_noise(train):
+def test_score_is_the_caption_loss_at_each_rows_own_t_and_noise(train):
     class Echo(torch.nn.Module):  # its output depends on t and on the prompt it is given
         def forward(self, x_t, t, prompt):
             return x_t * t.view(-1, 1, 1, 1) + prompt.tokens[:, 0, :1, None, None] / 32  # a small per-row offset, so fp32 sums stay within the tolerance
 
     torch.manual_seed(0)
-    x, noise, ts = torch.randn(5, 2, 64, 64).bfloat16(), torch.randn(5, 2, 64, 64), torch.tensor([0.2, 0.7])  # the latent size: every band has energy
+    x, noise = torch.randn(5, 2, 64, 64).bfloat16(), torch.randn(5, 2, 64, 64)  # the latent size: every band has energy
+    ts = torch.tensor([[0.05, 0.95], [0.15, 0.85], [0.25, 0.75], [0.35, 0.65], [0.45, 0.55]])  # one draw in each bin
     prompt = random_prompt(5)
     result = train.score(Echo(), x, prompt, noise, ts, 2, torch.device("cpu"))
-    by_t = []
-    for t_value in ts.tolist():
-        t = torch.full((5,), t_value)
+    loss = torch.zeros(ts.shape)
+    for k in range(2):  # each row at its own t, with its own noise
+        t = ts[:, k]
         x_t = noisy(x.float(), noise, t)
-        by_t.append(float((Echo()(x_t, t, prompt) - target(x.float(), noise, x_t)).square().mean()))
+        loss[:, k] = (Echo()(x_t, t, prompt) - target(x.float(), noise, x_t)).square().mean((1, 2, 3))
     close = dict(rtol=1e-6, atol=1e-6)  # the score sums the error's power over fft2 bins, the reference over pixels
-    torch.testing.assert_close(result["loss_by_t"], by_t, **close)
-    torch.testing.assert_close(result["loss"], sum(by_t) / 2, **close)
+    torch.testing.assert_close(result["loss"], loss.mean().item(), **close)
+    by_bin = loss.T.flatten().tolist()  # the bins of t 0.05, 0.15, ..., 0.95 in order
+    by_bin = by_bin[:5] + by_bin[5:][::-1]
+    torch.testing.assert_close(result["loss_by_t"], by_bin, **close)
     energy = float(x.float().square().mean())  # R²: one minus the clean-latent error, loss · t², over the latents' energy
-    r2_by_t = [1 - loss * t_value**2 / energy for loss, t_value in zip(by_t, ts.tolist())]
-    torch.testing.assert_close(result["r2_by_t"], r2_by_t, **close)
-    torch.testing.assert_close(result["r2"], sum(r2_by_t) / 2, **close)
+    torch.testing.assert_close(result["r2"], 1 - (loss * ts.square()).mean().item() / energy, **close)
+    torch.testing.assert_close(result["r2_by_t"], [1 - v * (0.05 + 0.1 * j) ** 2 / energy for j, v in enumerate(by_bin)], **close)
     torch.testing.assert_close(train.score(Echo(), x, prompt, noise, ts, 5, torch.device("cpu")), result)  # a partial last batch changes nothing
     clean = band_energy(x.float()).mean(0)  # the bands' errors add up to the whole error, each weighted by its energy
     for_each_t = [float(((1 - torch.tensor(row)) * clean).sum()) for row in result["r2_by_band_by_t"]]
-    torch.testing.assert_close(for_each_t, [loss * t_value**2 for loss, t_value in zip(by_t, ts.tolist())])
-    torch.testing.assert_close(result["r2_by_band"], [sum(c) / 2 for c in zip(*result["r2_by_band_by_t"])])
+    torch.testing.assert_close(for_each_t, [v * (0.05 + 0.1 * j) ** 2 for j, v in enumerate(by_bin)])
+    torch.testing.assert_close(float(((1 - torch.tensor(result["r2_by_band"])) * clean).sum()), (loss * ts.square()).mean().item())
 
 
 def test_the_eval_rows_must_be_out_of_the_stream(train, tmp_path, monkeypatch):

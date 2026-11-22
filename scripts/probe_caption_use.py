@@ -34,8 +34,10 @@ from safetensors.torch import load_file
 import nanodit.model as nanodit_model
 from nanodit.data import read_rows
 from nanodit.model import GATE_ROWS, HEAD_DIM, N_MOD, TOKEN_DIM, patchify
-from nanodit.objective import noisy, per_sample_loss, t_quantiles
-from train import SCORE_SHIFT, SCORE_TS, Config, build_model
+from nanodit.objective import noisy, per_sample_loss, t_uniform
+from train import Config, build_model
+
+PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
 BATCH = 16
 QUARTILES = 4
@@ -145,7 +147,7 @@ def main(run_dir: str, step: int, out_json: str, rows: int = 256) -> None:
     attention = [b for b, block in enumerate(model.blocks) if not block.is_conv]
 
     reads = []
-    for t_value in t_quantiles(SCORE_TS, SCORE_SHIFT).tolist():
+    for t_value in t_uniform(PROBE_TS).tolist():
         losses = {name: Mean() for name in CONDITIONS}
         sums = {b: defaultdict(Mean) for b in attention}
         share, count_q = Mean(), torch.zeros(QUARTILES, device=device)

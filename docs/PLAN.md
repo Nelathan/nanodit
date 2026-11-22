@@ -117,7 +117,7 @@ from the second pass on; not run.
 
 The rule is in SPEC §4: logit-normal, σ 0.7, shift 1 at 128 px, which puts the training's t near the midpoint while
 the sampler steps every t evenly. Question: which of σ 0.7, σ 1, uniform t, each with or without a shift, lowers the
-uniform-grid score most. Settle: arms against the base on the held-out and uniform-grid scores (*Decided*,
+uniform score most. Settle: arms against the base on the scores at uniform t (*Decided*,
 2026-11-22: the scores decide, not the sample grids). State: proposed, no arm.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?

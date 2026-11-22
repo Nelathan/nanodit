@@ -14,8 +14,10 @@ from safetensors.torch import load_file
 
 from nanodit.data import read_rows
 from nanodit.model import TOKEN_DIM, patchify
-from nanodit.objective import noisy, t_quantiles
-from train import SCORE_SHIFT, SCORE_TS, Config, build_model
+from nanodit.objective import noisy, t_uniform
+from train import Config, build_model
+
+PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
 
 def rms(x: torch.Tensor) -> float:
@@ -38,7 +40,7 @@ def main(run_dir: str, step: int, rows: int) -> None:
     hooks = [model.patch_embed.register_forward_hook(lambda m, i, o: reads.setdefault("embed", []).append(torch.cat([i[0], o], -1)))]
     for i, block in enumerate(model.blocks):
         hooks.append(block.register_forward_hook(lambda m, i_, o, i=i: reads.setdefault(i, []).append(o)))
-    ts = t_quantiles(SCORE_TS, SCORE_SHIFT)
+    ts = t_uniform(PROBE_TS)
     for t in ts:
         model(noisy(x, noise, t.expand(rows)), t.expand(rows), prompt)
     for h in hooks:

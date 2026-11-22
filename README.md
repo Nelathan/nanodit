@@ -38,9 +38,9 @@ is not trained yet.
 | Batch | 256 images (16k tokens), constant lr after a short warmup; a cosine cooldown is its own short run |
 | Timestep | logit-normal, σ 0.7 |
 | Throughput | about 520 images/s at 128 px on an RTX 4070 Super at 198 W |
-| Score | flow loss at 10 fixed t with fixed noise. Held-out: 1,000 FLUX.2-dev rows of the training sources kept out of training, at 128 px: 1.2527 after one pass, 1.2322 after the cooldown. Lunara: 1,000 pairs from another source, at 256 px, off the training resolution: 1.3164, then 1.3030 (`docs/log/2026-11-21-*`) |
+| Score | flow loss at 10 t per row drawn uniformly, noise and t fixed by the eval seed. Held-out: 1,000 FLUX.2-dev rows of the training sources kept out of training, at 128 px: 1.2527 after one pass, 1.2322 after the cooldown. Lunara: 1,000 pairs from another source, at 256 px, off the training resolution: 1.3164, then 1.3030, on the earlier fixed t grid, not comparable (`docs/log/2026-11-21-*`) |
 
-**How things are decided.** The held-out loss on fixed rows, fixed noise and a fixed t grid is the metric, as in
+**How things are decided.** The held-out loss on fixed rows, fixed noise and fixed t is the metric, as in
 large-scale scaling work on text-to-image models: it is the training objective itself, comparable across runs, and
 far less noisy than sample metrics. Samples are read beside it, for what loss does not measure. A design question is
 settled by one paired arm against the reference: the same seed, data order and eval rows, one change. The next
@@ -125,8 +125,7 @@ Training reads precomputed rows, not images. The pipeline, each step a script wi
 4. `exclude_captions.py`: the set's `excluded_keys.txt`, the rows whose captions match a defect pattern.
 5. `holdout.py`: the set's `heldout_keys.txt` and the held-out eval set, 1,000 rows of the set never streamed.
 6. `precompute_lunara.py`: the out-of-distribution eval set, never trained on.
-7. `train.py CONFIG.toml`: writes `train.jsonl`, `score.jsonl` (held-out rows), `score_lunara.jsonl` (Lunara at 256 px), the same on the uniform t grid as `score_uniform.jsonl` and
-   `score_lunara_uniform.jsonl`, eval grids and checkpoints to the run directory and
+7. `train.py CONFIG.toml`: writes `train.jsonl`, `score.jsonl` (held-out rows), `score_lunara.jsonl` (Lunara at 256 px), eval grids and checkpoints to the run directory and
    mirrors them to wandb.
 
 Scripts take their directories as arguments; the paths in `configs/` are the development machine's. The data is
