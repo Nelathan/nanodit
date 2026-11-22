@@ -76,6 +76,12 @@ def unpatchify(tokens: Tensor, h: int, w: int) -> Tensor:
     return F.pixel_shuffle(tokens.transpose(1, 2).reshape(-1, TOKEN_DIM, h, w), PATCH)
 
 
+def linear_skip(t: Tensor) -> Tensor:
+    """c(t) = 2(1 - t)² / ((1 - t)² + t²): the slope of the target x_t - v regressed on x_t for unit-variance latents,
+    2 at t = 0, 1 at t = 0.5, 0 at t = 1 (topics/prediction-target.md)."""
+    return 2 * (1 - t) ** 2 / ((1 - t) ** 2 + t**2)
+
+
 def timestep_sinusoid(t: Tensor) -> Tensor:
     freqs = torch.exp(-math.log(10000.0) * torch.arange(TIME_DIM // 2, device=t.device) / (TIME_DIM // 2))
     args = 1000.0 * t[:, None] * freqs  # t in [0, 1]
@@ -99,6 +105,11 @@ def apply_rope(x: Tensor, cos: Tensor, sin: Tensor) -> Tensor:
     x1, x2 = x.chunk(2, dim=-1)
     cos, sin = cos.to(x.dtype), sin.to(x.dtype)
     return torch.cat([x1 * cos - x2 * sin, x2 * cos + x1 * sin], dim=-1)
+
+
+def hold(meta: Tensor) -> Tensor:
+    """The meta channels held at unit RMS per token."""
+    return F.rms_norm(meta, (meta.shape[-1],))
 
 
 class Block(nn.Module):
@@ -137,12 +148,12 @@ class Block(nn.Module):
         B, N, _ = x.shape
         scale_a, gate_a, scale_m, gate_m = (mod + self.table).unbind(1)
 
-        y = F.rms_norm(x, (self.width,)) * (1 + scale_a[:, None])
+        y = self.read(x, scale_a)
         if self.is_conv:
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
             read = self.conv((b * v).transpose(1, 2).reshape(B, self.width, h, w)).flatten(2).transpose(1, 2)
             # The norm sits on the read, not after `out`, so a small C makes a small write: a token can abstain.
-            x = x + gate_a[:, None] * self.out(c * F.rms_norm(read, (self.width,)))
+            x = self.write(x, gate_a[:, None] * self.out(c * F.rms_norm(read, (self.width,))))
         else:
             kv = self.kv_heads * HEAD_DIM
             q, k, v = self.qkv(y).split([self.width, kv, kv], dim=-1)
@@ -150,10 +161,21 @@ class Block(nn.Module):
             k, v = (a.view(B, N, self.kv_heads, HEAD_DIM).transpose(1, 2) for a in (k, v))
             q_normed = self.q_norm(q)
             q, k = apply_rope(q_normed, *rope), apply_rope(self.k_norm(k), *rope)
-            x = x + gate_a[:, None] * self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y)))
+            x = self.write(x, gate_a[:, None] * self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y))))
 
-        y = F.rms_norm(x, (self.width,)) * (1 + scale_m[:, None])
-        return x + gate_m[:, None] * self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y)))
+        y = self.read(x, scale_m)
+        return self.write(x, gate_m[:, None] * self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y))))
+
+    @staticmethod
+    def write(x: Tensor, delta: Tensor) -> Tensor:
+        """A branch's write: added to the slice; added to the meta channels, which are then normed back to unit RMS,
+        so the meta part cannot grow and a write's weight against it is its gate."""
+        return torch.cat([x[..., :TOKEN_DIM] + delta[..., :TOKEN_DIM], hold(x[..., TOKEN_DIM:] + delta[..., TOKEN_DIM:])], dim=-1)
+
+    def read(self, x: Tensor, scale: Tensor) -> Tensor:
+        """A branch's read of the stream: the slice raw, at the prediction's scale, the meta channels normed on their
+        own, so the slice's share of the read does not shrink as the meta part grows."""
+        return torch.cat([x[..., :TOKEN_DIM], F.rms_norm(x[..., TOKEN_DIM:], (self.width - TOKEN_DIM,))], dim=-1) * (1 + scale[:, None])
 
     def joint_read(self, q: Tensor, q_normed: Tensor, k: Tensor, v: Tensor, text: Tensor, mask: Tensor) -> Tensor:
         """Each head's read over [image keys, caption keys], RMS-normed per head with no gain and scaled by the share of its mass the null key leaves: softmax with a null key of logit b and value 0 is
@@ -221,10 +243,12 @@ class DiT(nn.Module):
         assert any(kind.mixer == "attn" for kind in kinds), "the caption reaches the network only through attention"
         self.width = width
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
-        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry the patch unchanged
+        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
         self.blocks = nn.ModuleList(Block(width, kind) for kind in kinds)
+        # long skips: the meta channels after block i are added before block depth - 1 - i, by a per-channel weight
+        self.skips = nn.ParameterList(nn.Parameter(torch.zeros(width - TOKEN_DIM)) for _ in range(depth // 2))
         self.refiner = nn.ModuleList(CaptionRefinerBlock() for _ in range(REFINER_DEPTH))
         self.init_weights()
 
@@ -263,7 +287,14 @@ class DiT(nn.Module):
         mod = self.ada(c).view(-1, N_MOD, self.width)
         rope = rope_angles(h, w, x.device)
 
-        tokens = torch.cat([tokens, self.patch_embed(tokens)], dim=-1)
-        for block in self.blocks:
+        # the slice starts at the best linear prediction c(t)·x_t; the meta channels embed x_t itself
+        tokens = torch.cat([linear_skip(t).to(dtype)[:, None, None] * tokens, hold(self.patch_embed(tokens))], dim=-1)
+        saved, receivers = [], len(self.blocks) - len(self.skips)
+        for i, block in enumerate(self.blocks):
+            if i >= receivers:
+                skip = self.skips[i - receivers] * saved.pop()
+                tokens = torch.cat([tokens[..., :TOKEN_DIM], hold(tokens[..., TOKEN_DIM:] + skip)], dim=-1)
             tokens = block(tokens, mod, rope, text_tokens, prompt.mask, h, w)
+            if i < len(self.skips):
+                saved.append(tokens[..., TOKEN_DIM:])
         return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()

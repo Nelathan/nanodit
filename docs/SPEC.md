@@ -37,7 +37,7 @@ Patch size is fixed across stages, so the patch embedding carries over unchanged
 
 ## 3. Model
 
-Architecture **a4**: §2, this section and §5 as they stand. A change to any of them is a new version, and run names carry it (`a4-ref-1ep`).
+Architecture **a5**: §2, this section and §5 as they stand. A change to any of them is a new version, and run names carry it (`a5-1ep`).
 
 DiT over image tokens; the caption's tokens are keys, never queries or stream positions. Three of every four blocks mix over the 3×3 neighbourhood on the token grid by LFM2's gated short conv, writing all channels (conv-first), the third by joint attention. The adaLN conditioning takes the timestep alone. The caption enters only through the attention blocks, which read its 512-d token states after a caption refiner.
 
@@ -55,9 +55,11 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | Output gate | Krea-style sigmoid gate on the attention output: `o = attn(·) ⊙ σ(W_g h)` |
 | Position | 2D axial RoPE on the first quarter of the frequencies per axis, the rest position-free; the convs carry local position |
 | MLP | SwiGLU, hidden 4 × width |
-| Modulation | adaLN-single (PixArt): one shared projection from the conditioning vector to every block's four scale/gate vectors (mixer, MLP), plus a learned 4×width table per block; per image, not per token. No shift: a branch reads `rms_norm(x) · (1 + scale)` |
+| Modulation | adaLN-single (PixArt): one shared projection from the conditioning vector to every block's four scale/gate vectors (mixer, MLP), plus a learned 4×width table per block; per image, not per token. No shift: a branch reads the stream's read times `(1 + scale)` |
+| Stream | Two parts: the slice, the first 128 channels, which the output reads, and the meta channels, the rest. A branch reads the slice raw and the meta channels RMS-normed on their own, concatenated; a write adds to both, and the meta channels are normed back to unit RMS after it, so the meta part cannot grow and a write's weight against it is its gate |
+| Long skips | The meta channels after block i are added to the meta channels before block depth − 1 − i, for i below depth / 2, each by a per-channel weight, then held at unit RMS |
 | Conditioning vector | `c = MLP_t(sinusoid(t))` |
-| Output | The first 128 channels of the residual stream after the last block, unpatchified: no final norm, modulation or linear. The patch embed concatenates: the raw 128-d patch fills the first 128 channels, a Linear 128 → width − 128 fills the rest, so the image channels stay pure and the read-out has no bottleneck; the stream carries the working latent and each block adds a correction to it |
+| Output | The slice after the last block, unpatchified: no final norm, modulation or linear. The patch embed concatenates: the slice starts at the linear skip c(t)·x_t, c(t) = 2(1 − t)² / ((1 − t)² + t²), the best linear prediction of the target from x_t for unit-variance latents; a Linear 128 → width − 128 of the raw patch, held at unit RMS, fills the meta channels. The image channels stay pure and the read-out has no bottleneck; the stream carries the working latent and each block adds a correction to it |
 | Size | Parameter counts by width and depth: `scripts/count_params.py` |
 
 Not used: linear attention (256 tokens make softmax cheap), MLA (no KV cache), DeepSeek sparse attention (no long context).
@@ -88,9 +90,10 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | adaLN scale rows | small random | Usui, with the shared projection; tables on the fallback |
 | adaLN **gate** rows (shared projection and per-block table) | zero | Usui, with the shared projection; tables on the fallback |
 | Refiner gates | zero | fallback |
+| Long-skip weights | zero | fallback |
 | Branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
 
-Consequence of the concatenated patch embed with x0 velocity: the zero gates make every block and every refiner block the identity, so `F = x_t` and `v̂ = 0` at step 0. The loss reaches the shared adaLN projection and the gate rows at once; the patch embed's meta channels are read by no gate yet, so it and the blocks behind the gates follow as the gates open.
+Consequence of the concatenated patch embed with x0 velocity: the zero gates make every block and every refiner block the identity, so `F = c(t)·x_t`, the best linear prediction, at step 0. The loss reaches the shared adaLN projection and the gate rows at once; the patch embed's meta channels are read by no gate yet, so it and the blocks behind the gates follow as the gates open.
 
 ## 6. Optimizer: UsuiTrack
 

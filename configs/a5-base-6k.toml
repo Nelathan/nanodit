@@ -1,5 +1,5 @@
-# a4 at d768x24 for 6000 steps, the base that arms against a4 compare with. Fields: scripts/train.py Config.
-name = "a4-base-6k"
+# a5 at d768x24 for 6000 steps, the base that arms against a5 compare with. Fields: scripts/train.py Config.
+name = "a5-base-6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"

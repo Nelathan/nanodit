@@ -27,7 +27,7 @@ one pass over the 8.24M-pair training set plus a cooldown of a fifth of a pass, 
 [`a4-ref-1ep-anneal6k_38173_cfg4.png`](docs/log/2026-11-21-samples/a4-ref-1ep-anneal6k_38173_cfg4.png); there the
 named objects are present and placed, faces and hands are not formed.*
 
-One model is trained end to end: the trunk architecture **a4** (`docs/SPEC.md`, below), 128 px only. The 256 px stage
+One model is trained end to end: the trunk architecture **a5** (`docs/SPEC.md`, below), 128 px only. The 256 px stage
 is not trained yet.
 
 | | |
@@ -108,7 +108,7 @@ tests/                behaviour tests for all of the above
 ```bash
 uv sync
 uv run python -m pytest tests/
-uv run python scripts/train.py configs/a4-ref-1ep.toml
+uv run python scripts/train.py configs/a5-1ep.toml
 ```
 
 torch 2.15 comes from the PyTorch cu132 index. UsuiTrack is a git dependency pinned to a

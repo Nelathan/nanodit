@@ -29,16 +29,18 @@ entry points to where its evidence lives. The measurements that stood here befor
 
 - The function is tied to the weight norms. Without a ceiling the norms grow without end and the run spikes; inside
   the ball of their init norm the matrices train without spikes (archive 2026-11-12-norm-ceiling).
-- The slice is anchored and the meta channels are not. The slice is read out raw, with no final norm or projection,
-  so its scale is the prediction's. The meta channels are only read through RMS norms, blind to their scale, and
-  nothing in the loss holds their size: it grows with depth, partly as a per-image common mode, written at attention
-  and some conv blocks (log 2026-11-21-stream-scale).
+- The slice is anchored by the loss, the meta channels only by the hold. The slice is read out raw, with no final
+  norm or projection, so its scale is the prediction's. The meta channels are read through RMS norms, blind to their
+  scale, and nothing in the loss holds their size: without the hold after every write it grows with depth, partly as
+  a per-image common mode (log 2026-11-21-stream-scale). Under the hold a write's weight against the meta part is its
+  gate.
 - The adaLN gates are large on the meta channels and small on the slice; the size is in the per-block tables. The
   branch norms cap a write before its gate, not the gate, and the tables are outside the norm ceiling, so nothing
   bounds the gates. A bound on them is not the identity (logs 2026-11-21-gate-sizes, 2026-11-21-stream-scale).
-- Every branch normalizes its read over all channels, so as the meta part grows the slice, x_t and the prediction so
-  far, fades from what deep blocks read. A probe of the stream reads slice and meta apart (`scripts/probe_stream.py`).
-- The stream's growth and the gates' size build up over the pass: a 6000-step arm sees their start, not the regime
+- A read normed over all channels lets a growing meta part drown the slice, x_t and the prediction so far; a5's read
+  norms the meta channels apart and leaves the slice raw. A probe of the stream reads slice and meta apart
+  (`scripts/probe_stream.py`).
+- The gates' size builds up over the pass: a 6000-step arm sees their start, not the regime
   a bound on them is for. Read such an arm on the probes as well as on loss (log
   2026-11-21-conv-kernel-and-tanh-gates).
 - Behind the zero gates every block starts as the identity and every upstream gradient is zero: on the first step

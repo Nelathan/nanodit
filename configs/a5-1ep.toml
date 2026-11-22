@@ -1,5 +1,5 @@
-# The trunk model at d768x24 on the merged 128 px set, one pass (8,236,215 rows, the set less its excluded rows, at batch 256): the reference for trunk arms, architecture a4 (SPEC §3). Fields: scripts/train.py Config.
-name = "a4-ref-1ep"
+# The trunk model at d768x24 on the merged 128 px set, one pass (8,236,215 rows, the set less its excluded rows, at batch 256): the reference for trunk arms, architecture a5 (SPEC §3). Fields: scripts/train.py Config.
+name = "a5-1ep"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"

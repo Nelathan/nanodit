@@ -1,5 +1,5 @@
-# Anneal of a4-ref-1ep from its last checkpoint: Usui lr by a cosine from 2e-3 to 1e-5 over 6000 steps, seed 42 so the rows are a fresh draw (each seen once before). Fields: scripts/train.py Config.
-name = "a4-ref-1ep-anneal6k"
+# Anneal of a5-1ep from its last checkpoint: Usui lr by a cosine from 2e-3 to 1e-5 over 6000 steps, seed 42 so the rows are a fresh draw (each seen once before). Fields: scripts/train.py Config.
+name = "a5-1ep-anneal6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"
@@ -30,5 +30,5 @@ eval_set = "/run/media/djg/vel-ssd/tiny-dit/heldout_128_fine_flux2.parquet"
 lunara_set = "/run/media/djg/vel-ssd/tiny-dit/lunara_eval_256_seq512.parquet"
 lunara_resolution = 256
 wandb_project = "tiny-dit"
-init_from = "/mnt/mars/ai/tiny-dit/runs/a4-ref-1ep/checkpoints/step_0032173"
+init_from = "/mnt/mars/ai/tiny-dit/runs/a5-1ep/checkpoints/step_0032173"
 anneal_to = 1e-5

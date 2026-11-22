@@ -105,7 +105,7 @@ def test_flow_loss_at_init_is_the_expected_target_energy_and_dropped_rows_get_th
 @needs_cuda
 def test_flow_loss_passes_gradient_to_the_network(model, prompt):
     model, prompt = model.cuda(), prompt.to("cuda", torch.float32)
-    open_gates(model)  # closed, F = x_t and the meta channels the patch embed fills are not read
+    open_gates(model)  # closed, F = c(t)·x_t and the meta channels the patch embed fills are not read
     loss, per_sample, t = flow_loss(model, torch.randn(3, 2, 64, 64, device="cuda"), prompt, shift=1.0)
     assert per_sample.shape == t.shape == (3,)
     loss.backward()

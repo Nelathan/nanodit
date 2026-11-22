@@ -315,7 +315,9 @@ and a meta gate per write take back a quarter to a third of it (log 2026-11-22-s
 below the tables'. *Measured* (log 2026-11-22-modulation-parts-write-scales): the
 tables vary by block and channel, little by t, and one scalar per block carries almost none of their gates' block
 part; under the scalar gates Usui's step follows each writer row's scale demand and none persists; every matrix sits on
-its norm bound. State: open.
+its norm bound. *Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-linear-skip): the held meta stream
+with long skips is a5's. State: open on the tables, what of them is needed: a bounded scalar read gain per block and
+part, and the write gates bounded per block about the shared t part, is the candidate.
 
 ---
 
@@ -423,16 +425,6 @@ at 6000 steps, where few gates exceed 1 yet. State: proposed as superseded by G1
 Its own topic doc: `topics/prediction-target.md` (the three targets and their geometry, the skip derived for this
 target, what a4 does with it, AnisoFlow, what of the thread does not apply).
 
-### K1. A t-dependent skip
-
-The identity on x_t is the optimal linear skip only at t = 0.5; `c(t) = 2(1 − t)²/((1 − t)² + t²)` halves the residual
-the trunk must write at both ends (`log/2026-11-21-linear-skip-probe.md`). Form armed: the slice starts at c(t)·x_t,
-the read-out stays the raw slice; a second arm adds EDM's c_out on the slice's writes.
-Settle: the two arms, read on the loss by t; a third, the learned skip (`arm/learned-skip`, the slice starts at
-(1 + s(t))·x_t, s on a degree-4 Bernstein basis in t, zero at init). *Measured* (log 2026-11-22-skip-arms): the linear
-skip gains most at t 0.05–0.15, at high t no more than mid-t; c_out is level with it; the learned skip learns most of
-c(t), behind it at low t and level overall; the skip adds to the held stream. State: waits for a decision.
-
 ### K2. An anisotropic target (AnisoFlow)
 
 Per-direction mixes of x0 and velocity targets, claimed to help in pixel space and not on SD-VAE latents; Primal 2x2
@@ -473,11 +465,6 @@ and SimpleHC, other scratchpads). Related: G3, G10.
 Learned per token, initialized at the current masks. Today only the per-image adaLN gate governs the MLP's and
 attention's writes to the image channels. State: parked in its source.
 
-### M2. Long skips
-
-Block i into block L − 1 − i, gated near zero, into the meta channels. State: run on the held stream under G11
-(log 2026-11-22-stream-arms).
-
 ### M3. The input re-injected
 
 The patch embed's meta projection, or x_t, added back to the values or the stream at depth (the speedrun's value
@@ -486,8 +473,8 @@ embeddings, recalled). Shares its mechanism with J1's t re-injection. State: pro
 ### M4. Mixers write the context, a separate step prints it
 
 Attention writes the meta channels only, so the meta lanes carry the context and only the
-per-token MLP writes the slice; the conv block writes all channels (archive 2026-11-20-conv-block-lfm-norm-read). A dedicated print step at the end is *Not wanted* (2026-11-17): skips (K1) carry
-x_t, not idle channels. State: proposed, no arm.
+per-token MLP writes the slice; the conv block writes all channels (archive 2026-11-20-conv-block-lfm-norm-read). A dedicated print step at the end is *Not wanted* (2026-11-17): the linear skip (archive
+2026-11-22-a5-held-stream-and-linear-skip) carries x_t, not idle channels. State: proposed, no arm.
 
 ### M5. Separate lanes, the image lane apart
 
