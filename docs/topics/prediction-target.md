@@ -182,9 +182,8 @@ midpoint; c_out, against the linear skip, moves the middle and upper-middle t, w
 (SPEC §8), and on samples for the grey patches. A further arm clamps c to [0, 1] if the factor 2 at low t proves
 unstable.
 
-**Interaction with the t distribution.** Training t is logit-normal with σ 0.7 at shift 1 (SPEC §4): centred near
-the line's midpoint, where the linear predictor's loss peaks, not on a4's measured loss peak above it; the ends carry
-little mass. *Measured*: at d768x12 over 3000 steps shift 1.5 was worse at every step (archive
+**Interaction with the t distribution.** Training t is logit-normal with σ 1 at shift 1 (SPEC §4); it was σ 0.7
+until the score moved to uniform t (archive 2026-11-23-timestep-sigma-1). *Measured*: at d768x12 over 3000 steps shift 1.5 was worse at every step (archive
 2026-11-04-timestep-sigma); at depth 24 over one pass σ 0.7 led σ 1 at every eval, one seed each, the lead near one
 seed's resolution (archive 2026-11-18-timestep-sigma). The skip changes the work at the ends, so the arms' loss by t is where to read whether
 the distribution still fits.
