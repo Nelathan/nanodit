@@ -19,13 +19,15 @@ It is a research log as much as a codebase: every design choice is in `docs/SPEC
 
 ## Where it stands
 
-![The 16 fixed eval prompts after 9.77M images at 128 px, guidance 1](docs/log/2026-11-21-samples/a4-ref-1ep-anneal6k_38173_cfg1.png)
+![The 16 fixed eval prompts after 9.77M images at 128 px, guidance 1](docs/log/2026-11-23-samples/a5-1ep-anneal6k_38173_cfg1.png)
 
-*The 16 fixed eval prompts, each from its own fixed noise: a4, the architecture before a5, at d768 × 24 (238M parameters) after 9.77M images at 128 px,
-one pass over the 8.24M-pair training set plus a cooldown of a fifth of a pass, about 5.7 hours on the one GPU. Euler,
-30 steps, no guidance (CFG 1). The same model and noise at guidance 4:
-[`a4-ref-1ep-anneal6k_38173_cfg4.png`](docs/log/2026-11-21-samples/a4-ref-1ep-anneal6k_38173_cfg4.png); there the
-named objects are present and placed, faces and hands are not formed.*
+![The same model and noise at guidance 4](docs/log/2026-11-23-samples/a5-1ep-anneal6k_38173_cfg4.png)
+
+*The 16 fixed eval prompts, each from its own fixed noise: a5 at d768 × 24 (238M parameters) after 9.77M images at
+128 px, one pass over the 8.24M-pair training set plus a cooldown of a fifth of a pass, about 5.9 hours on the one GPU.
+Euler, 30 steps; above without guidance (CFG 1), below the same model and noise at guidance 4. At guidance 4 the
+scenes and main subjects are present and placed, smaller named objects often are not; faces are partly formed,
+lettering is not.*
 
 One model is trained end to end: the trunk architecture **a5** (`docs/SPEC.md`, below), 128 px only. The 256 px stage
 is not trained yet.
