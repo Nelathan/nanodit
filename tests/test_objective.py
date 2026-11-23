@@ -105,10 +105,9 @@ def test_flow_loss_passes_gradient_to_the_network(model, prompt):
     assert model.patch_embed.weight.grad.abs().max() > 0
 
 
-def test_sigma_narrows_the_logit_normal_around_its_shifted_median():
-    wide, narrow = sample_t(50000, 1.5), sample_t(50000, 1.5, sigma=0.5)
-    assert abs(narrow.median() - wide.median()) < 0.01 and abs(wide.median() - 0.6) < 0.01
-    assert narrow.std() < 0.6 * wide.std()
+def test_t_is_logit_normal_with_std_one_around_its_shifted_median():
+    t = sample_t(50000, 1.5)
+    assert abs(t.median() - 0.6) < 0.01 and abs(torch.logit(t).std() - 1) < 0.02
 
 
 def test_per_sample_loss_is_the_clean_latent_error_over_t_squared():
@@ -136,12 +135,6 @@ def test_explained_variance_by_bucket_reads_each_bin_and_puts_t_one_in_the_last(
     by_bucket = explained_variance_by_t_bucket(per_sample, t, energy, buckets=2)
     assert by_bucket[0] == pytest.approx(1 - (0.04 + 0.09 + 0.09) / 4) and by_bucket[1] == pytest.approx(1 - 0.25 / 4)
     assert torch.isnan(explained_variance_by_t_bucket(per_sample[:3], t[:3], energy[:3], buckets=2)[1])
-
-
-def test_flow_loss_samples_t_with_the_given_sigma():
-    x, prompt = torch.randn(20000, 2, 8, 8), stub_null(20000, 2)
-    wide, narrow = flow_loss(ZeroNet(), x, prompt, 1.0)[2], flow_loss(ZeroNet(), x, prompt, 1.0, sigma=0.5)[2]
-    assert narrow.std() < 0.6 * wide.std()
 
 
 @pytest.mark.parametrize("period, band", [(4, 2), (8, 1), (16, 1), (32, 0)])  # latent px; a token is 8

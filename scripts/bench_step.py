@@ -35,7 +35,7 @@ def main(config_path: str, rows_path: str, resolution: int, micro_batch: int) ->
     def step() -> None:
         for _ in range(accumulate):
             i = next(starts) % (len(x) - micro_batch)
-            loss, _, _ = flow_loss(model, x[i : i + micro_batch].to(device, torch.float32), prompt.rows(i, i + micro_batch).to(device, torch.float32), cfg.shift, cfg.t_sigma)
+            loss, _, _ = flow_loss(model, x[i : i + micro_batch].to(device, torch.float32), prompt.rows(i, i + micro_batch).to(device, torch.float32), cfg.shift)
             (loss / accumulate).backward()
         for optimizer in (usui, fallback):
             optimizer.step()

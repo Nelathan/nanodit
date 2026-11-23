@@ -113,16 +113,6 @@ config-only arms against the reference. 1e-3 over a first pass at depth 24, anne
 and 0.011 on Lunara (`log/2026-11-21-lr1e3-one-pass.md`); *Decided* (2026-11-21): the first pass stays at 2e-3. *Hypothesis*: 1e-3 pays
 from the second pass on; not run.
 
-### C3. The timestep distribution: σ, uniform, shift
-
-The rule is in SPEC §4: logit-normal, σ 1, shift 1 at 128 px, while the sampler steps every t evenly. Question:
-which of σ 0.7, σ 1, uniform t, each with or without a shift, lowers the uniform score most. Settle: arms against the
-base on the scores at uniform t (*Decided*, 2026-11-22: the scores decide, not the sample grids). *Measured* (log
-2026-11-23-a5-sigma1): on a5 σ 1 is ahead of σ 0.7 at both ends of t, behind in mid-t, ahead overall. *Decided*
-(2026-11-23, archive 2026-11-23-timestep-sigma-1): σ 1. *Measured* (log 2026-11-23-t-uniform-shift-floor): uniform
-t, and the median moved to t 0.7 over a quarter uniform, are both behind σ 1 at shift 1, past the spread; a shift alone
-is untested. State: open for the maintainer to close.
-
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
 Its own topic doc: `topics/edge-of-stability.md` (the bubbleforce prediction, the toy, the lr-jump read and what is open). State: the pinned lr is not a stability ceiling, the curvature adapts to it; that favours a constant lr with a late anneal, now the schedule (archive 2026-11-12-constant-lr); at one pass a 6000-step anneal takes more off the held-out loss than the pass's second half at constant lr did (log 2026-11-21-anneal6k); whether a lower constant lr ends lower after its own anneal is C2.

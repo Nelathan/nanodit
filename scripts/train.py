@@ -51,7 +51,7 @@ class Config:
     rank_fraction: float  # Usui's frame size (SPEC §6)
     fallback_lr: float
     warmup: int  # steps of linear lr warmup from lr / warmup, both optimizers
-    shift: float  # timestep shift, PLAN C3
+    shift: float  # timestep shift, SPEC §4
     log_every: int  # steps per train.jsonl record, averaged over them on the GPU
     checkpoint_every: int
     eval_every: int
@@ -64,7 +64,6 @@ class Config:
     lunara_resolution: int
     wandb_project: str
     init_from: str | None = None  # a checkpoint directory: its weights and optimizer state, its step count continued
-    t_sigma: float = 1.0  # std of the logit-normal t, SPEC §4
     anneal_to: float | None = None  # an anneal run (SPEC §6), from a checkpoint with warmup = 0: Usui's lr falls by a cosine over `steps` to this value
 
 
@@ -288,7 +287,7 @@ class Interval:
         )
 
 
-def accumulate_gradients(model, stream: Stream, micro_batches: int, shift: float, sigma: float) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
+def accumulate_gradients(model, stream: Stream, micro_batches: int, shift: float) -> tuple[torch.Tensor, torch.Tensor, torch.Tensor, torch.Tensor]:
     """Backward over `micro_batches` micro-batches without stepping, each micro-batch's loss weighted by its share of
     the batch's tokens, so the fallback parameters end with the gradient of the mean over every latent element of the
     batch (UsuiTrack ignores gradient scale). Returns the batch's mean flow loss and the per-sample losses, t and
@@ -299,7 +298,7 @@ def accumulate_gradients(model, stream: Stream, micro_batches: int, shift: float
     losses, per_samples, ts, energies = [], [], [], []
     for bucket, weight in zip(buckets, weights):
         x, prompt = bucket.next()
-        loss, per_sample, t = flow_loss(model, x, prompt, shift, sigma)
+        loss, per_sample, t = flow_loss(model, x, prompt, shift)
         (loss * weight).backward()
         losses.append(per_sample.mean() * weight), per_samples.append(per_sample.detach()), ts.append(t), energies.append(x.square().flatten(1).mean(1))
     return torch.stack(losses).sum(), torch.cat(per_samples), torch.cat(ts), torch.cat(energies)
@@ -349,7 +348,7 @@ def main(config_path: str) -> None:
     interval = Interval()
     last = start + cfg.steps
     for step in range(start + 1, last + 1):
-        loss, per_sample, t, energy = accumulate_gradients(model, stream, accumulate, cfg.shift, cfg.t_sigma)
+        loss, per_sample, t, energy = accumulate_gradients(model, stream, accumulate, cfg.shift)
         # Tracked matrices have no .grad under Molegrad: this is the fallback parameters' norm.
         fallback_grads = [p.grad for group in optimizers[1].param_groups for p in group["params"] if p.grad is not None]
         interval.add(loss, per_sample, t, energy, torch.nn.utils.get_total_norm(fallback_grads))

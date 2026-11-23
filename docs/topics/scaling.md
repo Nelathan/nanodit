@@ -32,7 +32,7 @@ distribution), one fixed noise per image and level. Its numbers, as stated there
 | Data (cited from i1, not measured there): a stronger captioner, long captions only, prompt rewriting at inference, equal sampling weight across datasets | | B, the merged set's mix |
 
 Its t convention is the reverse of SPEC's (t = 1 clean); its training t is logit-normal(−0.8, 0.8), which in SPEC's
-convention is a shift toward noise with σ 0.8, close to the σ 0.7 here plus a shift.
+convention is a shift toward noise with σ 0.8, against σ 1 and no shift at 128 px here.
 
 ## What carries over, and what does not
 

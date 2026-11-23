@@ -12,9 +12,9 @@ DECODER_GAIN_EXPONENT = 1.52  # the decoder's gain on a latent error falls as f^
 GAIN_FLOOR = 1 / 64  # cycles per latent pixel; below it the gain is held
 
 
-def sample_t(batch: int, shift: float, device: torch.device | None = None, sigma: float = 1.0) -> Tensor:
-    """Logit-normal t with logit std `sigma`. The resolution shift s·t / (1 + (s - 1)·t) is a translation of the logit by ln s."""
-    return torch.sigmoid(sigma * torch.randn(batch, device=device) + math.log(shift))
+def sample_t(batch: int, shift: float, device: torch.device | None = None) -> Tensor:
+    """Logit-normal t with logit std 1. The resolution shift s·t / (1 + (s - 1)·t) is a translation of the logit by ln s."""
+    return torch.sigmoid(torch.randn(batch, device=device) + math.log(shift))
 
 
 def t_uniform(n: int) -> Tensor:
@@ -79,10 +79,10 @@ def drop_prompts(prompt: Prompt, null: Prompt) -> Prompt:
     return Prompt(*(torch.where(dropped.view(-1, *[1] * (a.dim() - 1)), b, a) for a, b in zip(prompt, null)))
 
 
-def flow_loss(model, x: Tensor, prompt: Prompt, shift: float, sigma: float = 1.0) -> tuple[Tensor, Tensor, Tensor]:
+def flow_loss(model, x: Tensor, prompt: Prompt, shift: float) -> tuple[Tensor, Tensor, Tensor]:
     """Returns the batch loss, and the per-sample losses and the sampled t, for `loss_by_t_bucket` and
     `explained_variance`."""
-    t = sample_t(x.shape[0], shift, x.device, sigma)
+    t = sample_t(x.shape[0], shift, x.device)
     eps = torch.randn_like(x)
     x_t = noisy(x, eps, t)
     prompt = drop_prompts(prompt, model.null_prompt(*prompt.tokens.shape[:2]))

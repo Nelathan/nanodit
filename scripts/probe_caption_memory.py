@@ -45,7 +45,7 @@ def main(config_path: str, micro_batch: str, *lengths: str) -> None:
     def step(length: int) -> None:
         for bucket in stream.draw(accumulate):
             x, prompt = bucket.next()
-            loss, _, _ = flow_loss(model, x, with_long_row(prompt, length), cfg.shift, cfg.t_sigma)
+            loss, _, _ = flow_loss(model, x, with_long_row(prompt, length), cfg.shift)
             (loss / accumulate).backward()
         for optimizer in optimizers:
             optimizer.step()

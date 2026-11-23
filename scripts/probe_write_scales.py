@@ -65,7 +65,7 @@ def main(run_dir: str, step: int, steps: int) -> None:
     moved = [[] for _ in writers]  # per writer, per step: <ΔW_c, W_c> / |W_c|²
     for k in range(steps):
         before = [w.inner.weight.detach().float().clone() for *_, w in writers]
-        accumulate_gradients(model, stream, cfg.batch // cfg.micro_batch, cfg.shift, cfg.t_sigma)
+        accumulate_gradients(model, stream, cfg.batch // cfg.micro_batch, cfg.shift)
         for (*_, w), d in zip(writers, demand):
             d.append(-w.s.grad.float().clone())
             w.s.grad = None

@@ -30,7 +30,7 @@ def main(config_path: str) -> None:
     accumulate = cfg.batch // cfg.micro_batch
 
     def step() -> None:
-        accumulate_gradients(model, stream, accumulate, cfg.shift, cfg.t_sigma)
+        accumulate_gradients(model, stream, accumulate, cfg.shift)
         fallback_grads = [p.grad for group in fallback.param_groups for p in group["params"] if p.grad is not None]
         torch.nn.utils.get_total_norm(fallback_grads)
         for optimizer in (usui, fallback):
@@ -59,7 +59,7 @@ def main(config_path: str) -> None:
         torch.cuda.synchronize()
         t1 = time.perf_counter()
         for x, prompt in batches:
-            loss, _, _ = flow_loss(model, x, prompt, cfg.shift, cfg.t_sigma)
+            loss, _, _ = flow_loss(model, x, prompt, cfg.shift)
             (loss / accumulate).backward()
         torch.cuda.synchronize()
         t2 = time.perf_counter()

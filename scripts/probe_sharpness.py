@@ -2,7 +2,7 @@
 
 usage: probe_sharpness.py CONFIG.toml CHECKPOINT [CHECKPOINT ...]
 
-CONFIG is a train.py config (model size, eval set, t shift and sigma). The batch is the first ROWS rows of its eval set
+CONFIG is a train.py config (model size, eval set, t shift). The batch is the first ROWS rows of its eval set
 with their captions, one fixed noise and one fixed t each, so every checkpoint is read on the same loss. The Hessian-vector
 product is the central difference of the gradient, `(g(W + eps v) - g(W - eps v)) / 2 eps`, in fp32; the eigenvalue is
 the Rayleigh quotient after ITERATIONS power iterations (40 iterations agree with 12 to four digits at the
@@ -31,7 +31,7 @@ def fixed_batch(cfg, device):
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)
     x, prompt = x[:ROWS].float().to(device), prompt.rows(0, ROWS).to(device, torch.float32)
     torch.manual_seed(0)
-    return x, prompt, sample_t(ROWS, cfg.shift, device, cfg.t_sigma), torch.randn_like(x)
+    return x, prompt, sample_t(ROWS, cfg.shift, device), torch.randn_like(x)
 
 
 def accumulate_gradient(model, batch, sign):

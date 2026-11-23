@@ -345,7 +345,7 @@ class FixedBucket:
         return self.x, self.prompt
 
 
-def fixed_flow_loss(model, x, prompt, shift, sigma):
+def fixed_flow_loss(model, x, prompt, shift):
     """flow_loss with t and ε a function of the sample, so any split of a batch sees the same draws."""
     t = torch.sigmoid(x.mean((1, 2, 3)) * 10)
     eps = x.flip(-1)
@@ -368,7 +368,7 @@ def test_accumulation_covers_the_whole_batch_and_leaves_the_mean_gradient(train,
         build_optimizers(model.bfloat16(), 3e-3, 0.95, 0.1, 1e-3)
         size = 8 // micro_batches
         chunks = [(x[i : i + size], prompt.rows(i, i + size)) for i in range(0, 8, size)]
-        loss, per_sample, t, _ = train.accumulate_gradients(model, FixedBatches(chunks), micro_batches, shift=1.0, sigma=1.0)
+        loss, per_sample, t, _ = train.accumulate_gradients(model, FixedBatches(chunks), micro_batches, shift=1.0)
         results.append((loss, per_sample, t, [model.patch_embed.bias.grad, model.blocks[0].table.grad]))
     (loss1, per1, t1, grads1), (loss4, per4, t4, grads4) = results
     assert per4.shape == t4.shape == (8,)
@@ -388,7 +388,7 @@ def test_micro_batches_of_different_buckets_weigh_by_their_tokens(train, monkeyp
     torch.manual_seed(1)
     model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=2, width=512, layout=PAIR).cuda()
     open_gates(model)
-    loss, per_sample, _, _ = train.accumulate_gradients(model, FixedBatches([(small, prompt), (large, prompt)]), 2, shift=1.0, sigma=1.0)
+    loss, per_sample, _, _ = train.accumulate_gradients(model, FixedBatches([(small, prompt), (large, prompt)]), 2, shift=1.0)
     assert torch.allclose(loss, per_sample[:2].mean() / 3 + per_sample[2:].mean() * 2 / 3)  # the mean over every latent element
 
 
@@ -403,7 +403,7 @@ def test_bf16_model_trains_with_finite_loss_stays_bf16_and_its_updates_land(trai
     x = torch.randn(8, 2, 16, 16, generator=g)
     prompt = random_prompt(8, g)
     for _ in range(3):
-        loss, per_sample, t, _ = train.accumulate_gradients(model, FixedBatches([(x[:4], prompt.rows(0, 4)), (x[4:], prompt.rows(4, 8))]), 2, shift=1.0, sigma=1.0)
+        loss, per_sample, t, _ = train.accumulate_gradients(model, FixedBatches([(x[:4], prompt.rows(0, 4)), (x[4:], prompt.rows(4, 8))]), 2, shift=1.0)
         assert loss.dtype == per_sample.dtype == torch.float32 and loss.isfinite() and per_sample.isfinite().all()
         for optimizer in optimizers:
             optimizer.step()
