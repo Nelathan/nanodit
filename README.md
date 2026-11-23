@@ -21,7 +21,7 @@ It is a research log as much as a codebase: every design choice is in `docs/SPEC
 
 ![The 16 fixed eval prompts after 9.77M images at 128 px, guidance 1](docs/log/2026-11-21-samples/a4-ref-1ep-anneal6k_38173_cfg1.png)
 
-*The 16 fixed eval prompts, each from its own fixed noise: d768 × 24 (238M parameters) after 9.77M images at 128 px,
+*The 16 fixed eval prompts, each from its own fixed noise: a4, the architecture before a5, at d768 × 24 (238M parameters) after 9.77M images at 128 px,
 one pass over the 8.24M-pair training set plus a cooldown of a fifth of a pass, about 5.7 hours on the one GPU. Euler,
 30 steps, no guidance (CFG 1). The same model and noise at guidance 4:
 [`a4-ref-1ep-anneal6k_38173_cfg4.png`](docs/log/2026-11-21-samples/a4-ref-1ep-anneal6k_38173_cfg4.png); there the
@@ -36,9 +36,9 @@ is not trained yet.
 | Model | width 768, 24 blocks (18 conv, 6 attention), 225M image parameters + 13M conditioning |
 | Optimizer | UsuiTrack on the matrices, relative step 2e-3, each matrix inside the ball of its init norm; StochasticAdamW on the rest |
 | Batch | 256 images (16k tokens), constant lr after a short warmup; a cosine cooldown is its own short run |
-| Timestep | logit-normal, σ 0.7 |
-| Throughput | about 520 images/s at 128 px on an RTX 4070 Super at 198 W |
-| Score | flow loss at 10 t per row drawn uniformly, noise and t fixed by the eval seed. Held-out: 1,000 FLUX.2-dev rows of the training sources kept out of training, at 128 px: 1.2527 after one pass, 1.2322 after the cooldown. Lunara: 1,000 pairs from another source, at 256 px, off the training resolution: 1.3164, then 1.3030, on the earlier fixed t grid, not comparable (`docs/log/2026-11-21-*`) |
+| Timestep | logit-normal, σ 1 |
+| Throughput | about 494 images/s at 128 px on an RTX 4070 Super at 198 W |
+| Score | flow loss at 10 t per row drawn uniformly, noise and t fixed by the eval seed. Held-out: 1,000 FLUX.2-dev rows of the training sources kept out of training, at 128 px: 1.2085 after one pass, 1.1925 after the cooldown. Lunara: 1,000 pairs from another source, at 256 px, off the training resolution: 1.2561, then 1.2447 (`docs/log/2026-11-23-a5-1ep.md`) |
 
 **How things are decided.** The held-out loss on fixed rows, fixed noise and fixed t is the metric, as in
 large-scale scaling work on text-to-image models: it is the training objective itself, comparable across runs, and
@@ -78,7 +78,7 @@ stream carries the latent itself.
   block, through a projection of each block's own. The caption reaches the image only through attention. An empty
   caption, and 10 % of training captions, are replaced by learned null tokens, which makes classifier-free guidance
   possible at sampling.
-- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 0.7). UsuiTrack trains every
+- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack trains every
   matrix with a relative step and keeps each inside the ball of its initial norm; everything else trains with AdamW.
   The design in full, with every init and every choice, is `docs/SPEC.md`; why each piece is there is in
   `docs/archive/`.
