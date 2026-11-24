@@ -291,7 +291,10 @@ Candidates (`references/handover-2026-11-12-residual-gating.md` E3, `references/
   the kernel arms, read on loss and on `scripts/probe_conv_taps.py`. *Measured* (log 2026-11-22-conv-kernel-layouts):
   the period gains and phased costs, each past the seed spread on three of four scores. *Measured*
   (log 2026-11-22-conv-period-phase): the same period a block later, (3×3, attention, 7×7, 5×5), is level with the
-  base. State: the period's gain depends on its phase; whether attention first or a 3×3 last carries it is open.
+  base. *Measured* (log 2026-11-24-d8-kernel-layouts): at 8 blocks, a 7 a 5 3 3 3 3 (`a` attention) leads on loss
+  by twice the next layouts, its lead growing through 5000 steps; large kernels everywhere or one at the end
+  cost; attention first with 3×3s is level on loss. State: a 7 a 5 3 3 3 3 leads; which of its second attention at
+  block 2, its 7×7 and 5×5, or its 3×3 tail carries it, and what attention first adds to the prompt's use, are open.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
 
