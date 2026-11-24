@@ -3,6 +3,7 @@ import importlib.util
 import json
 import math
 import shutil
+import tomllib
 from pathlib import Path
 
 import pyarrow as pa
@@ -11,7 +12,7 @@ import pytest
 import torch
 from safetensors.torch import load_file, save_file
 
-from conftest import PAIR, open_gates
+from conftest import PAIR, needs_cuda, open_gates
 from test_data import bf16_bytes, shuffle_module, write_shard
 from nanodit import data
 from nanodit.data import pad_sequences
@@ -21,7 +22,6 @@ from nanodit.objective import band_energy, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
 
 ROOT = Path(__file__).parent.parent
-pytestmark = pytest.mark.cuda  # train.main and the accumulation take gradients through the model on CUDA
 
 
 @pytest.fixture(scope="module")
@@ -97,6 +97,7 @@ def stub_models(monkeypatch, train):
     monkeypatch.setattr(train, "load_decoder", lambda device: StubDecoder())
 
 
+@needs_cuda
 def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     sent = []
@@ -209,7 +210,7 @@ def test_score_is_the_caption_loss_at_each_rows_own_t_and_noise(train):
         t = ts[:, k]
         x_t = noisy(x.float(), noise, t)
         loss[:, k] = (Echo()(x_t, t, prompt) - target(x.float(), noise, x_t)).square().mean((1, 2, 3))
-    close = dict(rtol=1e-6, atol=1e-6)  # the score sums the error's power over fft2 bins, the reference over pixels
+    close = dict(rtol=1e-6, atol=1e-6)  # fp32 tolerance across direct MSE and Parseval band sums
     torch.testing.assert_close(result["loss"], loss.mean().item(), **close)
     by_bin = loss.T.flatten().tolist()  # the bins of t 0.05, 0.15, ..., 0.95 in order
     by_bin = by_bin[:5] + by_bin[5:][::-1]
@@ -220,8 +221,8 @@ def test_score_is_the_caption_loss_at_each_rows_own_t_and_noise(train):
     torch.testing.assert_close(train.score(Echo(), x, prompt, noise, ts, 5, torch.device("cpu")), result)  # a partial last batch changes nothing
     clean = band_energy(x.float()).mean(0)  # the bands' errors add up to the whole error, each weighted by its energy
     for_each_t = [float(((1 - torch.tensor(row)) * clean).sum()) for row in result["r2_by_band_by_t"]]
-    torch.testing.assert_close(for_each_t, [v * (0.05 + 0.1 * j) ** 2 for j, v in enumerate(by_bin)])
-    torch.testing.assert_close(float(((1 - torch.tensor(result["r2_by_band"])) * clean).sum()), (loss * ts.square()).mean().item())
+    torch.testing.assert_close(for_each_t, [v * (0.05 + 0.1 * j) ** 2 for j, v in enumerate(by_bin)], **close)
+    torch.testing.assert_close(float(((1 - torch.tensor(result["r2_by_band"])) * clean).sum()), (loss * ts.square()).mean().item(), **close)
 
 
 def test_the_eval_rows_must_be_out_of_the_stream(train, tmp_path, monkeypatch):
@@ -232,6 +233,7 @@ def test_the_eval_rows_must_be_out_of_the_stream(train, tmp_path, monkeypatch):
         train.main(str(config))
 
 
+@needs_cuda
 def test_existing_run_is_not_overwritten(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     config = write_config(tmp_path, steps=1, eval_every=5)
@@ -249,6 +251,7 @@ def test_failed_start_leaves_no_run_directory(train, tmp_path, monkeypatch):
     assert not (tmp_path / "runs" / "smoke").exists()
 
 
+@needs_cuda
 def test_non_finite_loss_stops_the_run_at_the_next_record_and_names_its_step(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     config = write_config(tmp_path, steps=3, eval_every=3, checkpoint_every=3, log_every=3)
@@ -265,6 +268,7 @@ def test_non_finite_loss_stops_the_run_at_the_next_record_and_names_its_step(tra
     assert not (tmp_path / "runs" / "smoke" / "train.jsonl").exists()
 
 
+@needs_cuda
 def test_accumulated_batch_trains_logs_and_checkpoints(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     train.main(str(write_config(tmp_path, steps=3, eval_every=5, checkpoint_every=3, batch=8, micro_batch=2)))
@@ -277,6 +281,7 @@ def test_accumulated_batch_trains_logs_and_checkpoints(train, tmp_path, monkeypa
     assert (run / "checkpoints" / "step_0000003" / "optimizer.pt").exists()
 
 
+@needs_cuda
 def test_a_run_from_a_checkpoint_starts_from_its_weights_and_optimizer_state_at_its_own_lr(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     config = write_config(tmp_path, steps=2, eval_every=2, checkpoint_every=2)
@@ -355,6 +360,7 @@ def fixed_flow_loss(model, x, prompt, shift):
     return per_sample.mean(), per_sample.detach(), t
 
 
+@needs_cuda
 def test_accumulation_covers_the_whole_batch_and_leaves_the_mean_gradient(train, monkeypatch):
     monkeypatch.setattr(train, "flow_loss", fixed_flow_loss)
     g = torch.Generator().manual_seed(0)
@@ -380,6 +386,7 @@ def test_accumulation_covers_the_whole_batch_and_leaves_the_mean_gradient(train,
         assert full.abs().max() > 0 and (full.float() - accumulated.float()).norm() < 0.03 * full.float().norm()
 
 
+@needs_cuda
 def test_micro_batches_of_different_buckets_weigh_by_their_tokens(train, monkeypatch):
     monkeypatch.setattr(train, "flow_loss", fixed_flow_loss)
     g = torch.Generator().manual_seed(0)
@@ -392,6 +399,7 @@ def test_micro_batches_of_different_buckets_weigh_by_their_tokens(train, monkeyp
     assert torch.allclose(loss, per_sample[:2].mean() / 3 + per_sample[2:].mean() * 2 / 3)  # the mean over every latent element
 
 
+@needs_cuda
 def test_bf16_model_trains_with_finite_loss_stays_bf16_and_its_updates_land(train):
     torch.manual_seed(0)
     model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=2, width=512, layout=PAIR).cuda()
@@ -429,6 +437,7 @@ def test_a_resumed_run_takes_its_lr_from_the_config_not_the_checkpoint(train, tm
     assert {g["lr"] for g in resumed[0].param_groups} == {2e-3}
 
 
+@needs_cuda
 def test_scores_follow_eval_every_and_checkpoints_follow_checkpoint_every(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     monkeypatch.setattr(train.wandb, "init", lambda **kwargs: None)
@@ -451,6 +460,7 @@ def test_wandb_buckets_pool_the_interval_rather_than_averaging_the_train_buckets
     assert by_t["r2_by_t"][0] == pytest.approx(1 - error[:6].sum().item() / 6) and by_t["r2_by_t"][4] == pytest.approx(1 - error[6:].sum().item() / 2)
 
 
+@needs_cuda
 def test_the_lr_is_constant_after_warmup(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     config = write_config(tmp_path, steps=4, eval_every=100)
@@ -459,6 +469,7 @@ def test_the_lr_is_constant_after_warmup(train, tmp_path, monkeypatch):
     assert [r["lr_usui"] for r in log] == pytest.approx([1.5e-3, 3e-3, 3e-3, 3e-3])  # warmup 2
 
 
+@needs_cuda
 def test_an_anneal_takes_both_lrs_down_a_cosine_to_the_usui_target(train, tmp_path, monkeypatch):
     stub_models(monkeypatch, train)
     config = write_config(tmp_path, steps=4, eval_every=100)
@@ -469,3 +480,12 @@ def test_an_anneal_takes_both_lrs_down_a_cosine_to_the_usui_target(train, tmp_pa
     factors = [end + (1 - end) * (1 + math.cos(math.pi * done / 4)) / 2 for done in range(4)]
     assert [r["lr_usui"] for r in log] == pytest.approx([3e-3 * f for f in factors])
     assert [r["lr_fallback"] for r in log] == pytest.approx([1e-3 * f for f in factors])
+
+
+def test_every_shipped_config_loads_into_config(train):
+    configs = sorted((ROOT / "configs").glob("*.toml"))
+    assert configs
+    for path in configs:
+        with open(path, "rb") as f:
+            cfg = train.Config(**tomllib.load(f))
+        assert set(cfg.layout) <= set(cfg.block_types)

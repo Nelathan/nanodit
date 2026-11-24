@@ -21,6 +21,8 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     assert {"null_tokens", "blocks.0.table", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.0.conv.weight", "blocks.1.mlp_norm.weight"} <= adam
     assert {"ada.1.weight", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "patch_embed.weight"} <= usui
     assert [(g["side"], g["step_rule"], g["frame_init"], g["norm_bounds"]) for g in matrix.param_groups] == [("right", "trust", "random", (None, 1.0))]
+    # SPEC §5/§6: no tracked matrix is zero-initialized, so relative norm bounds have a nonzero init norm on step 1
+    assert all(p.float().norm().item() > 0 for g in matrix.param_groups for p in g["params"])
 
 
 @needs_cuda
