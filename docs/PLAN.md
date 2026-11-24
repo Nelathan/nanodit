@@ -300,8 +300,9 @@ Candidates (`references/handover-2026-11-12-residual-gating.md` E3, `references/
   stepping √32 further relative to its scale; at a matched step it is about level. *Measured* (log
   2026-11-24-conv-groups-128-and-kernels): groups of 128 gain most, in mid t, at 3.8 % of throughput; the kernel's lr
   alone does not carry it; over groups of 128 the 5×5 and 7×7 everywhere lose to the 3×3, at 18 % and 26 % of the
-  base's throughput. State: the 3×3 over groups of 128 in a5's layout leads; attention in half or three of eight
-  blocks over it runs next.
+  base's throughput. *Measured* (log 2026-11-24-attention-share): over groups of 128, attention in three or four of
+  eight blocks gains on held-out and loses on Lunara's decoder-weighted loss at high t, costing 7 % of throughput; the
+  caption gap is unchanged. State: the 3×3 over groups of 128 in a5's layout leads.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
 
@@ -322,7 +323,9 @@ its norm bound. *Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-lin
 with long skips is a5's. State: open on the tables, what of them is needed: a bounded scalar read gain per block and
 part, and the write gates bounded per block about the shared t part, is the candidate. *Measured* (log
 2026-11-24-skip-scalars-chain): a chain of three skips around thirds costs in mid t. *Decided* (2026-11-24, archive
-2026-11-24-long-skip-scalars): each long skip adds the early stream by a slice and a meta scalar.
+2026-11-24-long-skip-scalars): each long skip adds the early stream by a slice and a meta scalar. *Measured* (log
+2026-11-24-x0-skip): skips from the input into every block in their place are level, costing 6 % of throughput; their
+last three blocks subtract the input slice, as the outermost mirrored skips do.
 
 ---
 
