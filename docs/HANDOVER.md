@@ -7,8 +7,8 @@ For the next agent session, starting cold. Read this, `FACTS.md` and `AGENTS.md`
 
 One topic at a time: the most valuable one, worked through with the maintainer. Everything else goes into PLAN or
 here, not into the conversation. The score is the uniform loss on held-out and on Lunara at 256 px; the
-decoder-weighted loss is still logged (SPEC §8) but
-no longer read or used to decide (2026-11-24); log notes and PLAN entries before that date still cite it.
+decoder-weighted loss left the score (2026-11-24, archive
+2026-11-24-uniform-loss-only); log notes and PLAN entries before that date still cite it.
 
 ## Where it stands (2026-11-24)
 

@@ -58,19 +58,9 @@ def spectral_weight(h: int, w: int, alpha: float, device: torch.device | None = 
     return weight / weight.mean()
 
 
-def error_power(out: Tensor, x: Tensor, eps: Tensor, x_t: Tensor) -> Tensor:
-    """|fft2(F - T)|² [B, C, H, W], orthonormal: its mean is the error's mean square (Parseval)."""
-    return torch.fft.fft2((out - target(x, eps, x_t)).float(), norm="ortho").abs().square()
-
-
-def weighted_mean(power: Tensor, alpha: float) -> Tensor:
-    """The per-sample mean of `error_power`, each spatial frequency weighted by `spectral_weight`; any fixed weight
-    keeps E[T | x_t] as the minimizer."""
-    return (power * spectral_weight(*power.shape[-2:], alpha, power.device)).flatten(1).mean(1)
-
-
-def per_sample_loss(out: Tensor, x: Tensor, eps: Tensor, x_t: Tensor, alpha: float = 0.0) -> Tensor:
-    return weighted_mean(error_power(out, x, eps, x_t), alpha)
+def per_sample_loss(out: Tensor, x: Tensor, eps: Tensor, x_t: Tensor) -> Tensor:
+    """The mean square of F - T per sample, in fp32."""
+    return (out - target(x, eps, x_t)).float().square().flatten(1).mean(1)
 
 
 def drop_prompts(prompt: Prompt, null: Prompt) -> Prompt:

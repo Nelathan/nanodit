@@ -1,5 +1,5 @@
 """Score a run's checkpoint again as training scores it, on its held-out and Lunara sets, under the code it runs
-from: a score changed since the run (another decoder floor, other t) applied to an old checkpoint. Appends to
+from: a score changed since the run (another band edge, other t) applied to an old checkpoint. Appends to
 RUN_DIR/{score,score_lunara}_NAME.jsonl.
 
 usage: rescore.py RUN_DIR STEP NAME
@@ -25,7 +25,7 @@ def main(run_dir: str, step: int, name: str) -> None:
     for set_name, rows in sets.items():
         scores = score(model, *rows, cfg.micro_batch, device)
         append_jsonl(run / f"{set_name}_{name}.jsonl", dict(step=step) | scores)
-        print(f"{run.name} step {step}, {set_name}: loss {scores['loss']:.4f}, decoder {scores['loss_decoder']:.4f}", flush=True)
+        print(f"{run.name} step {step}, {set_name}: loss {scores['loss']:.4f}", flush=True)
 
 
 if __name__ == "__main__":

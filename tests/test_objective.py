@@ -45,23 +45,22 @@ def test_shift_moves_t_toward_noise():
     assert abs(sample_t(50000, 3.0).median() - 0.75) < 0.01
 
 
-def test_the_unweighted_loss_is_the_mse_and_a_white_error_keeps_its_loss_under_any_weight():
+def test_the_loss_is_the_mean_square_error_against_the_target():
     torch.manual_seed(0)
     x, eps, x_t = torch.randn(3, 2, 64, 64), torch.randn(3, 2, 64, 64), torch.randn(3, 2, 64, 64)
     error = torch.randn(3, 2, 64, 64)
     out = target(x, eps, x_t) + error
     assert torch.allclose(per_sample_loss(out, x, eps, x_t), error.square().flatten(1).mean(1), rtol=1e-5)
-    assert torch.allclose(per_sample_loss(out, x, eps, x_t, alpha=1.0), error.square().flatten(1).mean(1), rtol=0.1)
 
 
-def test_the_weight_charges_a_layout_error_more_than_a_detail_error_of_the_same_size():
-    """At alpha 1 a wave of period 32 latent pixels costs more than one of period 4 by about (32 / 4)^β."""
+def test_the_decoder_weight_has_mean_one_and_charges_a_layout_wave_more_than_a_detail_wave():
+    """At alpha 1 a wave of period 32 latent pixels weighs more than one of period 4 by about (32 / 4)^β."""
     rows = torch.arange(64.0)[:, None].expand(64, 64)
-    coarse, fine = [torch.cos(2 * torch.pi * rows / period).expand(1, 2, 64, 64) for period in (32, 4)]
-    zero = torch.zeros(1, 2, 64, 64)
-    cost = [per_sample_loss(e, zero, zero, zero, alpha=1.0).item() for e in (coarse, fine)]
+    weight = spectral_weight(64, 64, 1.0)
+    cost = [(torch.fft.fft2(torch.cos(2 * torch.pi * rows / period), norm="ortho").abs().square() * weight).mean().item()
+            for period in (32, 4)]
     assert cost[0] / cost[1] == pytest.approx(8**1.52, rel=1e-3)
-    assert spectral_weight(64, 64, 0.0).eq(1).all() and spectral_weight(64, 64, 1.0).mean().item() == pytest.approx(1)
+    assert spectral_weight(64, 64, 0.0).eq(1).all() and weight.mean().item() == pytest.approx(1)
 
 
 def test_bucketed_loss():

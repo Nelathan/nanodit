@@ -150,9 +150,8 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
     every row and draw, an estimate at t uniform on (0, 1), as the sampler weighs t, comparable across steps and runs;
     and its mean in each of SCORE_BINS equal bins of t. The same for R² (`explained_variance`), over all and per bin,
     and per band of spatial frequency (`objective.BAND_EDGES`): one minus the band's share of the clean-latent error
-    over its share of the latents' energy. And the decoder-weighted loss, the loss at alpha 1 (`spectral_weight`): the
-    image's error up to a scale, comparable within one resolution."""
-    losses, decoded = torch.zeros(ts.shape), torch.zeros(ts.shape)
+    over its share of the latents' energy."""
+    losses = torch.zeros(ts.shape)
     band_errors = torch.zeros(*ts.shape, len(BAND_NAMES))
     for k in range(ts.shape[1]):
         for i in range(0, len(x), batch):
@@ -162,7 +161,6 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
             x_t = noisy(xb, eb, t)
             out = model(x_t, t, pb)
             losses[i : i + batch, k] = per_sample_loss(out, xb, eb, x_t).cpu()
-            decoded[i : i + batch, k] = per_sample_loss(out, xb, eb, x_t, alpha=1.0).cpu()
             band_errors[i : i + batch, k] = band_energy(t.view(-1, 1, 1, 1) * (out - target(xb, eb, x_t))).cpu()  # the clean estimate's error x0_hat - x
     energy, band_energies = x.float().square().mean().item(), band_energy(x.float()).mean(0)
     errors = losses * ts.square()  # the clean-latent error of each row and draw
@@ -174,8 +172,6 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
     return dict(
         loss=losses.mean().item(),
         loss_by_t=[v.item() for v in by_bin(losses)],
-        loss_decoder=decoded.mean().item(),
-        loss_decoder_by_t=[v.item() for v in by_bin(decoded)],
         r2=1 - errors.mean().item() / energy,
         r2_by_t=[1 - v.item() / energy for v in by_bin(errors)],
         r2_by_band=(1 - band_errors.flatten(0, 1).mean(0) / band_energies).tolist(),
