@@ -294,9 +294,14 @@ Candidates (`references/handover-2026-11-12-residual-gating.md` E3, `references/
   base. *Measured* (log 2026-11-24-d8-kernel-layouts): at 8 blocks, a 7 a 5 3 3 3 3 (`a` attention) leads on loss
   by twice the next layouts, its lead growing through 5000 steps; large kernels everywhere or one at the end
   cost; attention first with 3×3s is level on loss. State: a 7 a 5 3 3 3 3 leads; which of its second attention at
-  block 2, its 7×7 and 5×5, or its 3×3 tail carries it, and what attention first adds to the prompt's use, are open.
+  block 2, its 7×7 and 5×5, or its 3×3 tail carries it, and what attention first adds to the prompt's use, are open;
+  superseded on the kernel by the groups below.
   *Measured* (log 2026-11-24-conv-groups): a conv over groups of 32 channels gains at 8 blocks with its kernel
-  stepping √32 further relative to its scale; at a matched step it is about level.
+  stepping √32 further relative to its scale; at a matched step it is about level. *Measured* (log
+  2026-11-24-conv-groups-128-and-kernels): groups of 128 gain most, in mid t, at 3.8 % of throughput; the kernel's lr
+  alone does not carry it; over groups of 128 the 5×5 and 7×7 everywhere lose to the 3×3, at 18 % and 26 % of the
+  base's throughput. State: the 3×3 over groups of 128 in a5's layout leads; attention in half or three of eight
+  blocks over it runs next.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
 
