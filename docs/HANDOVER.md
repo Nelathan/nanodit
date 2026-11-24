@@ -10,12 +10,12 @@ here, not into the conversation. The score is the uniform loss on held-out and o
 decoder-weighted loss left the score (2026-11-24, archive
 2026-11-24-uniform-loss-only); log notes and PLAN entries before that date still cite it.
 
-## Where it stands (2026-11-24)
+## Where it stands (2026-11-25)
 
 The trunk is **a5** on `main` (SPEC §3): d768 × 24 at 128 px, the layout (conv, conv, attention, conv) × 6, the conv
 LFM2's gated short conv with a depthwise 3×3, joint attention with GQA (12 query heads, 3 KV heads) and a null key,
 the split read (the slice raw, the meta normed), the meta channels held at unit RMS, twelve mirrored long skips each
-a slice and a meta scalar (the conv over groups of 128 is decided, not merged: below), the slice starting at
+a slice and a meta scalar (the conv over groups of 128 is decided, ready on a branch: below), the slice starting at
 c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
 `a5-skip-scalars-6k` is a5 as on main at 6000 steps, the reference for 24-block arms.
 
@@ -31,10 +31,10 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 
 | Feature | State | Where |
 |---|---|---|
-| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Not merged: the code is `arm/conv-groups` `5eae93b` (`BlockType.group`); needs SPEC, an archive note, PLAN G10 closed on the kernel | log 2026-11-24-conv-groups-128-and-kernels |
+| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Ready to merge on `a6/conv-groups` `299b3cc` (from main at `39969d1`): `CONV_GROUP = 128` in the model, SPEC, README, probe_conv_taps, a test, archive note 2026-11-24-conv-groups-128, PLAN G10 down to the projections and padding; CPU and GPU suites pass on the branch (102, 2026-11-25). Its HANDOVER conflicts with this one; on merge, keep this one and mark the row merged | log 2026-11-24-conv-groups-128-and-kernels |
 | 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | same log |
 | Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; attention first is bad, more attention not worth its wall time and worse at 256 px | logs 2026-11-24-d8-kernel-layouts, 2026-11-24-attention-share |
-| The slice's start: x_t at unit RMS (c_in), the rest of the linear skip at the read-out | **The current topic.** Under c(t) the slice is near zero above t 0.8 for half the depth, and the mirrored skips add the early slice into the middle (+0.68 in all into blocks 13–19) and take it off at the end (−0.80 into blocks 20–23). Arm `arm/c-in` (`12ff766`), run `a5-c-in-6k`, training: the slice starts at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and the read-out adds (c(t) − c_in(t))·x_t in fp32; mirrored skips as on main. Read against `a5-skip-scalars-6k`: loss by t, and the skip scalars against its table in log 2026-11-24-skip-scalars-chain; the stream probe at 6000 on the arm alone (the reference keeps no checkpoint), against a5-1ep's profile. Write the scalars into the log note before the checkpoint goes | logs 2026-11-24-stream-by-t, 2026-11-24-skip-scalars-chain; PLAN K3 |
+| The slice's start | **The current topic.** Under c(t) the slice is near zero above t 0.8 for half the depth. c_in (`arm/c-in`, run `a5-c-in-6k`: the start at x_t at unit RMS, the read-out adding (c(t) − c_in(t))·x_t) is level overall, ahead by about 0.003 in t 0–0.1, behind at the top of t. With the skips carrying only writes (`arm/c-in-skip-writes`, `a5-c-in-skip-writes-6k`) the same; the top deficit smaller on held-out and at five of six Lunara scores, still behind on Lunara at 6000. Training: `a5-c-in-capped-6k` (`arm/c-in-capped` `0ce6307`), the start at min(c(t), c_in(t))·x_t; read against `a5-skip-scalars-6k` and `a5-c-in-6k` by t, then main's `scripts/probe_slice_read.py` (not on the arm's branch) with `PYTHONPATH=/tmp/nanodit-c-in-capped/src:/tmp/nanodit-c-in-capped/scripts`, and `probe_linear_skip.py`, on its checkpoint, scalars saved before it goes | logs 2026-11-24-c-in, 2026-11-25-c-in-skip-writes; PLAN K3 |
 | Skips: taps at the last residual points, in place of the mirrored skips | Designed after the slice's start is read, on top of the winner; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G11 |
 | The prompt supplied to the conv part (into the patch embed, or parallel to the conv) | Open, no design yet | PLAN J8 |
 | The conv block's B, C, v projections thinned | Open, no arm | PLAN G10 |
@@ -49,7 +49,6 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
   scale on the slice (FACTS). Not changed while the mirrored skips stand.
 - From the outside audit (merged), not yet acted on: pageable host-to-device copies per micro-batch in `data.py`; the meta channels
   RMS-normed in every read although held at unit RMS; `ada.1.bias` redundant with the per-block tables.
-- The cuda tests of the arms, when the GPU is free.
 
 ## Runs and checkpoints
 
@@ -59,14 +58,16 @@ them from the commit they trained on), `a5-1ep-anneal6k` (36000, 38173), `a4-ref
 (38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000). The
 power limit is 198 W (default 220 W); it resets on reboot (`pkexec nvidia-smi -pl 198`).
 
-`a5-c-in-6k` is training, from the worktree `/tmp/nanodit-c-in` (detached at `12ff766`; remove it when the run
-ends). Its log is `/tmp/nanodit-c-in.out`.
+`a5-c-in-capped-6k` is training, from the worktree `/tmp/nanodit-c-in-capped` (detached at `0ce6307`) on the main
+checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`; a worktree's own `uv sync`
+does not fit in `/tmp`); its log is `/tmp/nanodit-c-in-capped.out`. Remove the worktree when the run ends.
+`a5-c-in-6k` and `a5-c-in-skip-writes-6k` keep no checkpoint; their skip scalars are in `skip_scalars.txt` in each run directory.
 
 ## Branches
 
-`main`: a5. Read and kept as records: `arm/conv-groups` (to merge, above), `arm/conv-groups-lr`, `arm/conv-lr`
+`main`: a5. `a6/conv-groups`: the grouped conv, to merge (above). Read and kept as records: `arm/conv-groups`, `arm/c-in`, `arm/c-in-skip-writes`, `arm/conv-groups-lr`, `arm/conv-lr`
 (the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. Training:
-`arm/c-in`. The older arms are records; `git branch --list 'arm/*'`.
+`arm/c-in-capped`. The older arms are records; `git branch --list 'arm/*'`.
 
 ## Code facts that are not obvious from SPEC
 

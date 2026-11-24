@@ -447,11 +447,17 @@ take the early slice back off into the last blocks (log 2026-11-24-skip-scalars-
 the noisy latent too small at high t and the skips spend themselves adding and removing gain. The candidate starts the
 slice at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and adds (c(t) − c_in(t))·x_t at the read-out, so F's linear part stays
 c(t)·x_t. *Measured* (log 2026-11-24-c-in): level overall, ahead in t 0–0.1 and behind in t 0.9–1 at every score;
-F's linear part stays right. `scripts/probe_slice_read.py` on it: the mirrored skips add 0.1 to 0.4 of the start back
-into blocks 15–21 at every t and the last two blocks take it off, so at high t the blocks' estimate is read under
-about 1.4·x_t. Next: `a5-c-in-skip-writes-6k` (`arm/c-in-skip-writes`), the skips carrying only the early slice's
-writes; read against `a5-c-in-6k` on the top of t. Not run: a slice starting empty, x_t only in the meta
-channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude. State: training.
+F's linear part stays right. *Measured* (log 2026-11-25-c-in-skip-writes): on c_in the mirrored skips add 0.24 to
+0.41 of the start back into blocks 18–22 and the last two blocks take it off; with the skips carrying only the early
+slice's writes (`arm/c-in-skip-writes`) the second half carries none of it, the low-t gain stays, the top of t is
+still behind on Lunara at 6000 and the first half's writes grow to 0.14–0.83 into blocks 3–9. *Hypothesis*: the start's size is the
+lever both ways, under c(t) about 2·x_t at low t drowns the blocks' writes, under c_in x_t at unit RMS at high t is
+nearly pure noise in the raw read. Next: `a5-c-in-capped-6k` (`arm/c-in-capped` `0ce6307`), the start at
+min(c(t), c_in(t))·x_t, c_in below t ≈ 0.4 and main's c(t) above; read against both. Gain at low t and level at the top: the capped start is the candidate for a6;
+the gain gone: c_in's gain needs its larger start above t 0.4 too; the top still behind: the deficit is not the
+high-t start's size. Not run: a slice starting
+empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
+State: training.
 
 ---
 
