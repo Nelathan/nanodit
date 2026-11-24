@@ -449,6 +449,16 @@ Per-direction mixes of x0 and velocity targets, claimed to help in pixel space a
 tokens sit nearer pixel space. Settle: the spectrum of the 128-d token covariance first, then the paper. State: not
 read.
 
+### K3. The slice's start: x_t at unit RMS, the linear skip at the read-out
+
+The slice starts at c(t)·x_t, near zero at high t, and every branch reads it raw. *Measured* (log
+2026-11-24-stream-by-t): above t 0.8 the slice stays near zero through half the depth; the outermost mirrored skips
+take the early slice back off into the last blocks (log 2026-11-24-skip-scalars-chain). *Hypothesis*: the blocks read
+the noisy latent too small at high t and the skips spend themselves adding and removing gain. The candidate starts the
+slice at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and adds (c(t) − c_in(t))·x_t at the read-out, so F's linear part stays
+c(t)·x_t. Settle: `a5-c-in-6k` (`arm/c-in`) against `a5-skip-scalars-6k`, read on the loss by t, the stream probe
+and the mirrored skips' slice scalars. State: training.
+
 ---
 
 ## Group L. Attention dynamics
