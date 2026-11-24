@@ -1,7 +1,7 @@
 # The stream's scale: two workspaces, one read, and what each write is worth
 
-Topic doc for PLAN G11. Related: G3 (the common mode, a part of the growth), J7 (tanh on the gates), K1 (what the
-trunk can still read of x_t), Group M and `topics/residual-lanes.md` (the stream as lanes). Measured numbers go to
+Topic doc for PLAN G11. Related: G3 (the common mode, a part of the growth), J7 (tanh on the gates), the linear skip (what the
+trunk can still read of x_t; archive 2026-11-22-a5-held-stream-and-linear-skip), Group M and `topics/residual-lanes.md` (the stream as lanes). Measured numbers go to
 `log/`, closures to `archive/`.
 
 ## The question
@@ -61,7 +61,7 @@ give equal participation: each renorm shrinks everything written before, so an e
 the newest writes weigh most, a recency stream. With an unbounded gate the gate's size is a learned forget rate,
 the same freedom as a per-channel forget; whether the write's weight is bounded to [0, 1] is a choice inside this
 candidate. The recency is accepted (2026-11-21); early writes that fade are carried forward by long skips
-(PLAN M2, the speedrun's U-net skips): the stream after an early block added back before its mirror block.
+(`topics/residual-lanes.md` M2, the speedrun's U-net skips): the stream after an early block added back before its mirror block.
 Post-norm streams are known to train worse than pre-norm in deep transformers; here the writes start at zero, so the renorm starts as the identity. Cost: one norm per sublayer on 640 channels.
 
 ### Attention over depth on the meta channels (Full AttnRes)

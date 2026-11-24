@@ -96,7 +96,7 @@ docs/PLAN.md          open questions, grouped, and how each would be settled
 docs/FACTS.md         principles and gotchas, no numbers
 docs/log/             the logbook: one note per run or read, with the full tables
 docs/topics/          one doc per side quest (block design, priming, edge of stability, ...)
-docs/archive/         closed decisions and questions, one note per session
+docs/archive/         closed decisions and questions, one note per closure
 docs/HANDOVER.md      where things stand, what is undecided, traps
 docs/REFERENCES.md    sources (papers, model cards, datasets) and what each one establishes
 docs/references/      source material kept verbatim

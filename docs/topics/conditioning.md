@@ -52,7 +52,7 @@ deeper blocks clean, improve coherence and add the prompt, and need no t. Even s
 this architecture under x0 velocity.
 
 The counter-*hypothesis*: the gate's dependence on t is part of what adaLN buys under x0 velocity. The correction a block should
-write varies with t (`topics/prediction-target.md`, K1: the optimal skip runs from 2 to 0 over t). A static gate can
+write varies with t (`topics/prediction-target.md`, the linear skip: the optimal skip runs from 2 to 0 over t). A static gate can
 scale a branch by noise level only through the stream's content.
 
 **Free read, before any arm.** Run the trained `ada` over a t grid from a checkpoint (the 1ep run left step 16000).

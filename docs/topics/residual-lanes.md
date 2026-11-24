@@ -54,8 +54,9 @@ through a learned gate initialized near zero.
 - Here the skip would write into the meta channels only, so the slice stays the working latent.
 - *Hypothesis*: early blocks hold local structure from x_t, and handing it to the late blocks frees the middle ones.
 
-Settle: one arm at depth 24 against the reference. That needs a code change: the block loop keeps the first half's
-outputs.
+*Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-linear-skip): a5 carries twelve mirrored long skips;
+*Decided* (2026-11-24, archive 2026-11-24-long-skip-scalars): each adds the early slice and the early meta channels by
+one scalar each (SPEC §3).
 
 ## M3. The input re-injected
 
@@ -64,7 +65,7 @@ attention values at some layers. The analogue here is the patch embed's meta pro
 values of each attention block or re-added to the meta channels every k blocks.
 
 The t re-injection of J1 (c) is the same mechanism for the timestep. *Hypothesis*: the deep blocks then need not carry
-the input forward through the stream. Settle: after M2, or with it if both change the block loop.
+the input forward through the stream. Settle: one arm against the reference.
 
 ## M4. The mixers write context only; printing onto the slice is its own step
 
@@ -73,14 +74,14 @@ prints the context onto it. **The MLP prints:** it is per token, so it can write
 mixers → meta, MLP → all channels.
 
 *Not wanted* (2026-11-17): a dedicated print step at the end with the slice left at x_t through the stack. The
-residual is worked on continuously; keeping x_t reachable late is the job of a skip (K1), not of channels held idle.
+residual is worked on continuously; keeping x_t reachable late is the job of a skip (the linear skip, SPEC §3), not of channels held idle.
 
 What it tests: whether the slice writes of attention and cross attention help (they are global and per token, unlike
 the conv's blur) or only add noise to the prediction. GDN2 writing the image channels added 0.0008 (log 2026-11-20-measurements-from-facts), which is
 the one measured hint, from a conv block.
 
-Interactions: M1 (per-token gates on the slice writes) is the soft form of the same question; K1 is where a skip
-carries x_t forward. Settle: one arm against the reference.
+Interactions: M1 (per-token gates on the slice writes) is the soft form of the same question; the linear skip (SPEC §3) is where
+x_t is carried forward. Settle: one arm against the reference.
 
 ## Background
 

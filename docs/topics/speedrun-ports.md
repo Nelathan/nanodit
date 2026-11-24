@@ -27,7 +27,7 @@ unverified.
 | Zero-init output projections | thread | **In design**, in another form: the adaLN gate rows are zero, so every block is the identity at init (SPEC §5) |
 | Sigmoid-gated attention output | thread | **In design** (Krea gate, SPEC §3) |
 | Untied input and output | thread | **In design**: identity patch embed, slice readout, no final norm |
-| U-Net long skips, gated | thread | **Question**: M2 (`topics/residual-lanes.md`) |
+| U-Net long skips, gated | thread | **In design**: twelve mirrored long skips, two scalars each (SPEC §3) |
 | Value embeddings: the token embedding mixed into the attention values | recalled | **Question**: M3 |
 | A gated re-injection of an input embedding every few blocks (the thread's source for t re-injection) | thread | **Question**: J1 (c), M3 |
 | ReLU² MLP instead of SwiGLU | thread | **Question**: F6 |

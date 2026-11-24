@@ -48,14 +48,6 @@ is not (log 2026-11-20-measurements-from-facts, Primal 2x2), so a flipped latent
 encoder's distribution. Settle, if more data diversity is needed: re-encode flipped
 images, or test whether training on flipped latents hurts. Evidence: log 2026-11-20-measurements-from-facts only.
 
-### B5. Which downsampler for any re-encode and for 256 px?
-
-The 128 px latents were encoded from a torch bicubic antialiased resize of the 512 crops. Lanczos keeps more of the top two frequency bands (log 2026-11-20-measurements-from-facts, Downsampler). Decided 2026-11-04: keep the current latents; Lanczos is the better resizer if the data are ever re-encoded or the 256 px stage is made, and a Lanczos arm comes later. Open:
-- Whether Lanczos latents train or sample better than bicubic ones at equal steps, at 128 px (a re-encode of a shard subset and one paired arm would say).
-- Whether the 256 px stage should resize from the 512 crops with Lanczos in the same precompute that makes its latents.
-
----
-
 ### B6. The data sets and the encode
 
 Its own topic doc: `topics/datasets-and-encode.md` (the sets, the fused encode, the 512-d token states, Fine-T2I and its buckets). State: both datasets are encoded and merged into `set_128` (archive 2026-11-13-merged-training-set); 256 px merged set is not yet built. The subsets differ in caption quality (the LLaVA-captioned ones are weaker); the handbook's data recipe (equal weight per dataset, long captions only, `topics/scaling.md`) is not tried here.
@@ -77,9 +69,8 @@ enhanced prompts and the 256 px set get the same scan before they are built. Sta
 
 ### C1. Batch size and step budget at 256 px
 
-At 128 px every reference since 2026-11-13 runs batch 256 (the configs, the 2026-11-13 and later log notes), 64 × 256 ≈
-16k tokens per step. The archive's batch 128 (2026-11-02) no longer describes what runs, and no closure records the
-return to 256. The step budget follows from the data, each image seen once (archive 2026-11-01, final frame and smoke settings). Open for 256 px: the batch, and whether tokens are the right noise
+At 128 px every reference since 2026-11-13 runs batch 256 (archive 2026-11-18-batch-256), 64 × 256 ≈
+16k tokens per step. The step budget follows from the data, each image seen once (archive 2026-11-01, final frame and smoke settings). Open for 256 px: the batch, and whether tokens are the right noise
 unit for diffusion (t sampling adds its own gradient noise). A smaller batch may want a lower lr, and a lower rank
 fraction if the frame's live share falls (it was read as `tangent_live_fraction`, which the current pin no longer logs); it did not fall at batch 64 (log 2026-11-20-measurements-from-facts, 1000-step ablations). 256 px
 throughput is unmeasured. Settle: when the 256 px stage is planned.
@@ -99,7 +90,7 @@ continuation wants a short warmup so the moments re-form on the new statistics.
 
 When to add 256 px is open again (2026-11-05). On 2026-11-02 it was too early, with still no hint of a
 cat; `128_d1024x16_swpin_5ep` now follows prompts at class level (log 2026-11-20-measurements-from-facts). It needs the images downloaded again and a
-precompute (B5: Lanczos from the 512 crops), and it interacts with G2: a patch over 4× the latent area keeps 256 px at
+precompute (Lanczos from the 512 crops, archive 2026-11-05-lanczos-downsampler), and it interacts with G2: a patch over 4× the latent area keeps 256 px at
 the current 64 tokens. The same data may reach a limit where it stops generalizing; 128 px does not look saturated yet
 (2026-11-05). The second image dataset (B6), when it comes: Fine-T2I is the candidate found (REFERENCES,
 Data); it streams, so it would be encoded shard by shard as text-to-image-2M was.
@@ -141,7 +132,7 @@ Loss does not measure prompt following: the caption-versus-null gap stayed near 
 Every token-conditioning question (J5, L2) and G5 waits on a read that does; the caption-use probe
 (`scripts/probe_caption_use.py`, loss with the null prompt against the caption, and the caption's softmax mass per block) is a partial one. Candidates:
 - **Role-swap binding prompts**, scored per checkpoint: "a bear building a cabin" against "a cabin shaped like a
-  bear", "a red cube on a blue sphere" and its reverse (E5b). The eval grid's bear prompt is the case that motivated
+  bear", "a red cube on a blue sphere" and its reverse (`references/handover-2026-11-12-residual-gating.md`, E5). The eval grid's bear prompt is the case that motivated
   token conditioning.
 - **Caption alignment:** EmbeddingGemma 2's image embedding of the sample against the pooled caption, by cosine
   (`topics/priming.md`, ideas ledger). The model maps images and text into one space.
@@ -152,7 +143,7 @@ Settle: which read, its prompt set, and whether it runs at every eval or on chec
 
 Observation, not recorded in the repo: under Usui, models of different size train in parallel, with a gap per size
 that stays constant. If that holds, one equal-wall-clock comparison decides a size question with no crossing to wait
-for (E5d). Settle: a log-log fit with an offset term to the score curves kept in the run directories, compared only within
+for (`references/handover-2026-11-12-residual-gating.md`, E5). Settle: a log-log fit with an offset term to the score curves kept in the run directories, compared only within
 one data set and eval set (the d768x16 lr arms against the d768x12 arms, the d1024x16 runs), and a check of
 whether the gaps stay constant.
 
@@ -212,7 +203,7 @@ at 256 px. With it, whether the patch embed writes only the meta channels (now t
 the slice, learned Linear on meta) or all channels. A model change, so a fresh run, not a continuation (archive 2026-11-05, continuation lr).
 
 Decided 2026-11-05: try it, if the cost is not too bad. A patch embed that just fills in the missing columns as meta
-channels should be an obvious success. The original idea was 128/512 and the stream is now 1024 wide, so to be bold try
+channels should be an obvious success. The original idea was 128/512 and the stream was then 1024 wide, so to be bold try
 512/1024: the current setup works well but may be overprovisioned, and the 2-channel VAE was picked to have more real
 estate. Other models: DiT, PixArt, SD3
 and Flux take 16 px per token (f8 VAE, patch 2), SANA 32 px (f32 DC-AE, patch 1); the 512/1024 arm takes 32 px.
@@ -345,8 +336,7 @@ Open:
   synchronised, and under the profiler 101 ms of host time against 67 ms of GPU time
   (`log/2026-11-16-step-profile-d24.md`). Settle: the same probe on the same matrices on both sides. Until then the
   30 ms is not a fact here.
-- **Graphing at micro-batch 64.** It waits on the item above. Block-wise CUDA graphs gave nothing at micro-batch 64
-  and ran out of memory at 128 (HANDOVER).
+- **Graphing at micro-batch 64.** It waits on the item above. Block-wise CUDA graphs are not measured in any log.
 - **Stacking same-shape matrices** for `eigh` and the polar step in chunks sized to the memory free after backward,
   when the activations are gone (`references/handover-2026-11-12-residual-gating.md`, E7). At depth 24 every block
   type repeats six times. A usuitrack change.

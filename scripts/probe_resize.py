@@ -1,4 +1,4 @@
-"""PLAN B5: which downsampler for 128 px (and 256 px): spectrum kept and Primal round trip, on CPU.
+"""Which downsampler (archive 2026-11-05-lanczos-downsampler) for 128 px (and 256 px): spectrum kept and Primal round trip, on CPU.
 
 Streams the first 256 square 512 px jpgs of the first text-to-image-2M shard (no download of the 7.5 GB tar),
 resizes them to 128 px six ways, compares each with a brick-wall FFT crop of the source, and round-trips the

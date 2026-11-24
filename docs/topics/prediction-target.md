@@ -1,6 +1,6 @@
 # What the network predicts: the target, its geometry and the skip
 
-Topic doc for PLAN Group K (K1, K2). It explains the objective from the ground up: what the network is asked for,
+Topic doc for PLAN Group K (K2, K3; K1 closed in archive 2026-11-22-a5-held-stream-and-linear-skip). It explains the objective from the ground up: what the network is asked for,
 why the x0-velocity target behaves as it does, where the noisy input enters the prediction, and what the model
 measurably does with it. Sources: Ostris's thread (`references/ostris-x0-velocity-thread.md`, the figure
 `references/x0-velocity-targets.jpg`), the residual-gating handover §3.2 (the skip), EDM (Karras et al. 2022,

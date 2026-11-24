@@ -50,7 +50,6 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 - From the outside audit (merged), not yet acted on: pageable host-to-device copies per micro-batch in `data.py`; the meta channels
   RMS-normed in every read although held at unit RMS; `ada.1.bias` redundant with the per-block tables.
 - The cuda tests of the arms, when the GPU is free.
-- `topics/residual-lanes.md:54` still says the long skips need a code change; they are on main.
 
 ## Runs and checkpoints
 

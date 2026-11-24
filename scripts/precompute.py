@@ -12,7 +12,7 @@ Writes DIR/precomputed/fused/data_<SHARD>.parquet with columns
                                         dropped, unpadded (n = bytes / 1024)
   latent_128  fixed_size_binary(...)    bf16 [2, 64, 64], C-contiguous
   latent_256  fixed_size_binary(...)    bf16 [2, 128, 128], C-contiguous
-Both latents are encoded from a Lanczos resize of the 512 px crop (PLAN B5). The shard tar is downloaded to
+Both latents are encoded from a Lanczos resize of the 512 px crop (archive 2026-11-05-lanczos-downsampler). The shard tar is downloaded to
 DIR/data and deleted once encoded; the next shard's tar downloads while one encodes. A shard whose parquet exists
 is skipped. Also writes DIR/precomputed/null_embedding.safetensors when it is missing: the empty caption's pooled
 embedding (key `null`, fp32 [768]) and its <bos> and <eos> states (`null_tokens`, fp32 [2, 512]).

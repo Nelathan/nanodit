@@ -53,11 +53,11 @@ convention is a shift toward noise with σ 0.8, against σ 1 and no shift at 128
 
 ## The budget, in this model's terms
 
-Image parameters N from `scripts/count_params.py`. At TPP 50: d768 × 24 (191.3M) needs 9.6B tokens, d768 × 32
-(255.1M) 12.8B, d1024 × 20 (284.1M) 14.2B, d1024 × 28 (397.6M) 19.9B.
+Image parameters N from `scripts/count_params.py`. At TPP 50: d768 × 24 (224.9M) needs 11.2B tokens, d768 × 32
+(299.9M) 15.0B, d1024 × 20 (333.2M) 16.7B, d1024 × 28 (466.4M) 23.3B.
 
 `set_128` less its excluded rows is 8,236,215 rows: 527M image tokens per epoch at 128 px (64 per image), 2.11B at
-256 px (256 per image). Eight epochs at 128 px and three at 256 px are 10.5B tokens, TPP 55 for d768 × 24.
+256 px (256 per image). Eight epochs at 128 px and three at 256 px are 10.5B tokens, TPP 47 for d768 × 24.
 Repetition stays far below the handbook's 50 passes.
 
 At TPP 50 the compute is C = 6 · N · 50N = 300 N², so twice the compute buys √2 the parameters, not twice. A budget
