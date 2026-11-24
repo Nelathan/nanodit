@@ -3,101 +3,74 @@
 For the next agent session, starting cold. Read this, `FACTS.md` and `AGENTS.md` first; `SPEC.md` is the design,
 `PLAN.md` the open questions.
 
-## Where it stands (2026-11-21)
+## How to work with the maintainer
 
-The trunk is architecture **a4** (SPEC §3), on `main`; `trunk/adaln-t-only` is the branch it was built on, merged. a4 in one line: d768x24 at 128 px, three gated short-conv blocks (LFM2's,
-norm on the read) per period of four with joint attention third, the caption's EmbeddingGemma 2 token states as extra
-keys after a two-block caption refiner, a zero-valued null key per KV head (the sink), adaLN-single from t alone with
-scale and gate only, concatenating patch embed and slice read-out, UsuiTrack (lr 2e-3, each matrix in its init-norm
-ball) plus StochasticAdamW, batch 256 as 4 × 64.
+One topic at a time: the most valuable one, worked through with the maintainer. Everything else goes into PLAN or
+here, not into the conversation. The score is the uniform loss on held-out and on Lunara at 256 px; the
+decoder-weighted loss is still logged (SPEC §8) but
+no longer read or used to decide (2026-11-24); log notes and PLAN entries before that date still cite it.
 
-Done: `a4-ref-1ep` (one pass, log 2026-11-21-a4-ref-1ep: ahead of a2 by a small margin, all at high t) and its
-6000-step cooldown `a4-ref-1ep-anneal6k` (log 2026-11-21-anneal6k; held-out 1.2322, Lunara at 256 px 1.3030; the
-README's grids). The gates' size after one pass: log 2026-11-21-gate-sizes; the stream's size through depth: log
-2026-11-21-stream-scale, now the topic `topics/stream-scale.md` (PLAN G11). The 5×5 / 7×7 conv and tanh-gate arms
-at 6000 steps with the step bench: log 2026-11-21-conv-kernel-and-tanh-gates. The pass at half the lr, annealed:
-log 2026-11-21-lr1e3-one-pass (behind by 0.017 / 0.011; the first pass stays at 2e-3).
+## Where it stands (2026-11-24)
 
-`main` is pushed up to `191bed5`; the commits after it are local.
+The trunk is **a5** on `main` (SPEC §3): d768 × 24 at 128 px, the layout (conv, conv, attention, conv) × 6, the conv
+LFM2's gated short conv with a depthwise 3×3, joint attention with GQA (12 query heads, 3 KV heads) and a null key,
+the split read (the slice raw, the meta normed), the meta channels held at unit RMS, twelve mirrored long skips each
+a slice and a meta scalar (the conv over groups of 128 is decided, not merged: below), the slice starting at
+c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
+`a5-skip-scalars-6k` is a5 as on main at 6000 steps, the reference for 24-block arms.
 
-Tests: 95 (`uv run python -m pytest tests/`). The gradient tests are marked `cuda` (flex_attention has no CPU
-backward) and need the GPU; with `CUDA_VISIBLE_DEVICES=""` they are skipped.
+## The goal: the hero run
 
-## Running now
+The long run is sized at 50 image tokens per parameter (`topics/scaling.md`, The budget). About half its wall time
+goes to 128 px, about 16 passes of `set_128`; the 128 px part is planned first. Disk space for the 256 px set is not
+solved yet.
 
-`/tmp/nanodit/graded.sh` under `systemd-inhibit` (console `/tmp/nanodit/graded.out`), from 2026-11-21 17:51, about
-55 min each: from one worktree of `arm/conv-kernel` (the conv kernel a field of the block type), four 6000-step layouts in turn: `a4-conv-graded-6k` (7/5/3 by thirds),
-`a4-conv-graded-soft-6k` (5/3/3), `a4-conv-phased-6k` (three attention + 7×7, twelve 3×3, three attention + 5×5),
-`a4-conv-period-6k` (attention, 7×7, 5×5, 3×3). PLAN G10. Read each on loss against `a4-ref-1ep`'s first 6000 and
-on `scripts/probe_conv_taps.py` at step 6000 (run with the arm's code) before its checkpoint is deleted.
+## a6: what goes in, and the state of each
 
-Then `/tmp/nanodit/stream.sh`, waiting on it under `systemd-inhibit` (console `/tmp/nanodit/stream.out`): the stream arms (`topics/stream-scale.md`, PLAN
-G11), each from a detached worktree of its branch, removed after: `a4-split-read-6k` (`arm/split-read`),
-`a4-held-meta-6k` (`arm/held-meta`, on split-read), `a4-held-meta-skips-6k` (`arm/held-meta-skips`, on held-meta),
-`a4-no-tables-6k` (`arm/no-tables`, on `main`: the trunk, not on whichever stream arm holds, since those read after
-it runs). Read on loss and on `scripts/probe_gates.py` and `scripts/probe_stream.py` at step 6000, with the arm's
-code; keep each checkpoint until probed. `scripts/probe_residual_writes.py` asserts a block's output is the sum of
-its writes, which the held meta stream breaks; it needs the hold re-applied before it reads those two arms. The
-changed cuda tests of `arm/no-tables` (`test_optim`, `test_train`, the gradient-role test) are unverified; run them
-on the GPU when it is free.
+a6 is the next trunk: a5 with the decided rows below merged, and the open ones as they settle.
 
-Then `/tmp/nanodit/skip.sh` (console `/tmp/nanodit/skip.out`), waiting on `stream.sh`: `a4-linear-skip-6k` from
-`arm/linear-skip` (PLAN K1, the slice starts at c(t)·x_t). Read on loss by t, most of all at the ends and at t 0.66
-to 0.74, where a4's loss peaks. `scripts/probe_linear_skip.py` reads F − x_t, which on this arm includes the
-skip's own (c − 1)·x_t: its slope should still match the true one.
+| Feature | State | Where |
+|---|---|---|
+| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Not merged: the code is `arm/conv-groups` `5eae93b` (`BlockType.group`); needs SPEC, an archive note, PLAN G10 closed on the kernel | log 2026-11-24-conv-groups-128-and-kernels |
+| 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | same log |
+| Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; attention first is bad, more attention not worth its wall time and worse at 256 px | logs 2026-11-24-d8-kernel-layouts, 2026-11-24-attention-share |
+| Skips: the input slice taken off at the last residual points, in place of the mirrored skips | **The current topic.** Skips from the input into every block are level with the mirrored ones at 6 % throughput; the slice scalars sum to +0.76 into blocks 1–20 and −0.84 into 21–23. Next arm, proposed, from main: four slice scalars at the last four residual points (before blocks 21–23 and the read-out), mirrored skips removed; its init (zero, or −0.25 each) waits on the maintainer | log 2026-11-24-x0-skip, PLAN G11 |
+| The prompt supplied to the conv part (into the patch embed, or parallel to the conv) | Open, no design yet | PLAN J8 |
+| The conv block's B, C, v projections thinned | Open, no arm | PLAN G10 |
+| Conv padding | Open, no arm | PLAN G10 |
 
-Then `/tmp/nanodit/cout.sh` (console `/tmp/nanodit/cout.out`), waiting on `skip.sh`: `a4-linear-skip-cout-6k` from
-`arm/linear-skip-cout` (on `arm/linear-skip`: the slice's writes scaled by c_out(t)), read against
-`a4-linear-skip-6k` and the reference. On that branch a block takes a `write_scale` argument, so
-`probe_residual_writes.py` and `probe_caption_use.py`, which rebuild writes from the gates, need it before they read
-the arm, and `probe_gates.py` reports the slice's gates before it. Its cuda and compiled-block tests are unverified.
+## Waiting, not now
 
-## Waiting on the maintainer
-
-- **The 5×5 kernel** (PLAN G10): −0.0015 on both sets, inside the seed spread, at 1 % of the step. Merge or wait.
-- **tanh on the gates** (PLAN J7): level at 6000 steps; proposed as superseded by G11.
-- Whether `count_params.py`'s split is right for a4: the refiner and the null keys now count as conditioning, with the
-  caption's keys and values; the scaling law's N is the image part.
-
-## Next arms, proposed
-
-- **Conv padding** (PLAN G10): replicate against zero, read on Lunara at 256 px; after the kernel is chosen.
-- Parked: one refiner block against two (likely below one seed's resolution); t at the input without the adaLN.
-
-## Code facts that are not obvious from SPEC
-
-- The attention blocks' caption projections keep the names `cross_kv` and `cross_k_norm` from the cross-attention
-  era; renaming them would break every a4 checkpoint, so they stay until a change breaks the checkpoints anyway.
-- `Config.eval_set` is the held-out rows and must be out of the training stream (asserted at start);
-  `lunara_set` at `lunara_resolution` is the out-of-distribution score. A run continuing one that trained on the
-  held-out rows cannot start.
-- `scripts/score_checkpoint.py` scores a checkpoint on one set at one resolution and writes `score_<res>.jsonl`; it
-  does not know the Lunara/eval split of training.
-- `scripts/probe_cross_attention.py` measures the removed SDPA cross attention; it stays as the source of the
-  numbers in `log/2026-11-17-caption-outliers-and-oom.md`.
+- Repin usuitrack to `lab` `311635f` (pinned at `92b23bc`); not while a run uses the venv.
+- Inits and bounds: the conv kernel as a Usui matrix; the groups on the fixed rule with ceilings.
+- `arm/simple-tables`: work in `stash@{0}`.
+- The cuda tests of the arms, when the GPU is free.
+- `topics/residual-lanes.md:54` still says the long skips need a code change; they are on main.
 
 ## Runs and checkpoints
 
-Under `/mnt/mars/ai/tiny-dit/runs/`. No checkpoint of an earlier architecture is kept: none loads into a4. Each run
-keeps its logs and `config.toml`. a4: `a4-ref-1ep` keeps step 32173, `a4-ref-1ep-anneal6k` step 38173; the 6000-step arms keep none. Earlier references: `a1-lfmnormread-1ep` (a2, score 1.4199 on Lunara at 128 px,
-held-out 1.2536), `a1-ref-1ep` with its cooldown `a1-ref-1ep-anneal3k` (a1). The conditioning arms
-of 2026-11-20 are in their two log notes. The power limit is 198 W (default 220 W) for every run since 2026-11-18;
-it resets on reboot (`pkexec nvidia-smi -pl 198`).
+Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints: `a5-1ep` (all,
+kept on the maintainer's word; they do not load on main, their skips have the old per-channel shape, so a probe runs
+them from the commit they trained on), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep` (32173) and its anneal
+(38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000). The
+power limit is 198 W (default 220 W); it resets on reboot (`pkexec nvidia-smi -pl 198`).
+
+Nothing is running.
 
 ## Branches
 
-`main`: the trunk, a4, with `trunk/adaln-t-only` merged into it. Queued: `arm/conv-kernel`, `arm/split-read`,
-`arm/held-meta`, `arm/held-meta-skips`, `arm/no-tables`,
-`arm/linear-skip`, `arm/linear-skip-cout`. Read, waiting for a decision: `arm/conv5`, `arm/conv7`,
-`arm/tanh-gates` (their checkpoints deleted). Merged into it and kept as records: `arm/joint-attn`,
-`arm/caption-refiner`, `arm/no-shift`. Not merged, each the record of an arm: `arm/joint-probe` (the probes on a3),
-`arm/joint-probe-a2`, `arm/caption-read`, `arm/caption-read-probe`, `arm/lfm-forms`, `arm/slim-conv`,
-`arm/gate-outside-norm`, `arm/gdn2-lite`, `arm/gdn2-meta`, `arm/gated-conv`, `arm/conv-designs`, `arm/xside`,
-`gdn-conv`, `g2-patch16`, `pinned-copy` (PLAN H1), and the early
-`arm/{base,finalnorm,finalr64,idfinal,noconv,slice,solver,solvermlp}`. usuitrack is pinned at `lab` `92b23bc`.
+`main`: a5. Read and kept as records: `arm/conv-groups` (to merge, above), `arm/conv-groups-lr`, `arm/conv-lr`
+(the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older
+arms are records; `git branch --list 'arm/*'`. `/tmp/nanodit-audit-fixes` is a worktree of `fix/audit-cleanup`, not
+this work's.
 
-## Open on the harness
+## Code facts that are not obvious from SPEC
 
-- Step speed (log 2026-11-16-step-profile-d24): the usuitrack session's 140 → 30 ms for the Usui step and the step
-  probe's 57.6 ms do not agree yet.
-- The per-role `norm_ratio` in `score.jsonl` reads up to about 1.002 under the ceiling of 1; the cause is not read.
+- `scripts/train.py` compiles each block on its own (`compile_blocks`); anything between blocks in `DiT.forward`
+  (the skips) runs eagerly, unfused, once per block.
+- The attention blocks' caption projections keep the names `cross_kv` and `cross_k_norm` from the cross-attention
+  era; renaming them would break every checkpoint.
+- `Config.eval_set` is the held-out rows and must be out of the training stream (asserted at start); `lunara_set` at
+  `lunara_resolution` is the out-of-distribution score.
+- `scripts/probe_caption_use.py` needs the GPU (flex attention); `scripts/probe_conv_taps.py` runs on the CPU.
+- Tests: 100 at the last collection (`uv run python -m pytest tests/`); the `cuda` ones are skipped with `CUDA_VISIBLE_DEVICES=""`.

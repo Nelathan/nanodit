@@ -303,6 +303,9 @@ Candidates (`references/handover-2026-11-12-residual-gating.md` E3, `references/
   base's throughput. *Measured* (log 2026-11-24-attention-share): over groups of 128, attention in three or four of
   eight blocks gains on held-out and loses on Lunara's decoder-weighted loss at high t, costing 7 % of throughput; the
   caption gap is unchanged. State: the 3×3 over groups of 128 in a5's layout leads.
+- **The B, C and v projections thinned.** `conv_in` is 3 × 768² multiply-adds per token, against 9 × 768 × 128 for
+  the 3×3 kernel over groups of 128. *Hypothesis*: B, C and v need fewer channels or a low rank. Settle: one arm with
+  them at half the width against the conv over groups of 128, read on loss and throughput. State: proposed, no arm.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
 
@@ -425,6 +428,14 @@ gate grows, which loss may not show. Settle: one arm on a4, read on loss and on 
 *Measured* (log 2026-11-21-gate-sizes): after one pass the gates grow with depth, through the per-block tables; in
 the last blocks most exceed 1, so a tanh bends them. *Measured* (log 2026-11-21-conv-kernel-and-tanh-gates): level
 at 6000 steps, where few gates exceed 1 yet. State: proposed as superseded by G11.
+
+### J8. The prompt into the conv part
+
+Only attention reads the caption, and attention is six of the 24 blocks; the convs and MLPs see the prompt only
+through the stream. Candidates: the caption into the patch embed (the stream starts with it), or a read of it
+parallel to the conv. Into the conv or the MLP directly would put a per-image term inside a per-token mixer. Settle:
+one arm per candidate at 6000 steps against a5 on main, read on loss and on the caption gap
+(`scripts/probe_caption_use.py`). State: open, no design.
 
 ---
 
