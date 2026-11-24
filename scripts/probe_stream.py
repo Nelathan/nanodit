@@ -1,7 +1,8 @@
-"""The residual stream's size through depth: after the patch embed and after each block, the RMS of the slice (the
-first TOKEN_DIM channels, which start as x_t and end as the output) and of the meta channels, at the score's 10 t on
-the first rows of the held-out set with the score's noise; the meta part split into its mean over an image's tokens
-(the common mode) and the rest. STEP 0 reads the model at its init. CPU, fp32: it runs beside a training run.
+"""The residual stream's size through depth: after the patch embed (entering block 0: c(t)·x_t on the slice and the held
+meta channels) and after each block, the RMS of the slice (the first TOKEN_DIM channels) and of the meta channels, at
+the score's 10 t on the first rows of the held-out set with the score's noise; the meta part split into its mean over
+an image's tokens (the common mode) and the rest. STEP 0 reads the model at its init. CPU, fp32: it runs beside a
+training run.
 
 usage: probe_stream.py RUN_DIR STEP ROWS
 """
@@ -37,7 +38,7 @@ def main(run_dir: str, step: int, rows: int) -> None:
     noise = torch.randn(x.shape, generator=torch.Generator().manual_seed(cfg.eval_seed))[:rows]  # the score's draw over the whole set
     x, prompt = x[:rows].float(), prompt.rows(0, rows).to(torch.device("cpu"), torch.float32)
     reads = {}  # stage name -> per t (slice, meta, meta common mode, meta rest)
-    hooks = [model.patch_embed.register_forward_hook(lambda m, i, o: reads.setdefault("embed", []).append(torch.cat([i[0], o], -1)))]
+    hooks = [model.blocks[0].register_forward_pre_hook(lambda m, args: reads.setdefault("embed", []).append(args[0]))]
     for i, block in enumerate(model.blocks):
         hooks.append(block.register_forward_hook(lambda m, i_, o, i=i: reads.setdefault(i, []).append(o)))
     ts = t_uniform(PROBE_TS)

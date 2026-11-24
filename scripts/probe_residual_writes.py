@@ -11,8 +11,8 @@ Two reads of a run's checkpoint:
   step and prompt. Rows are the attention periods, columns the writes in order (each block: its mixer, then its MLP). And per prompt the clean
   estimate of the whole network at every sampler step, to see at which t the forms are fixed.
 
-The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, times their gates, and re-added in bf16 in the model's order;
-the sum is checked against each block's output.
+The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, times their gates, and applied via `block.write` (which holds the meta channels) in bf16 in the model's order;
+the result is checked against each block's output.
 
 usage: probe_residual_writes.py RUN_DIR STEP OUT_DIR [ROWS]
 """
@@ -27,7 +27,7 @@ from PIL import Image
 from safetensors.torch import load_file
 
 from nanodit.data import read_rows
-from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, Prompt, unpatchify
+from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, Prompt, linear_skip, unpatchify
 from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_uniform, target
 from nanodit.sampler import euler_sample
 from train import Config, build_model, embed_prompts, load_decoder
@@ -61,7 +61,7 @@ class WriteCapture:
         block, record = self.model.blocks[b], self.blocks[-1]
         mod = self.mod + block.table
         write = mod[:, GATE_ROWS[0] if name == "out" else GATE_ROWS[1], None] * out
-        record["x"] = record["x"] + write
+        record["x"] = block.write(record["x"], write)
         label = ("conv" if block.is_conv else "attn") if name == "out" else "mlp"
         record["writes"].append((label, record["x"][..., :TOKEN_DIM].float(), write[..., :TOKEN_DIM].float()))
 
@@ -86,7 +86,7 @@ def eval_reads(model, capture, x, prompt, noise, ts, device) -> list[dict]:
             capture.reset()
             model(x_t, t, prompt.rows(i, i + BATCH).to(device, torch.float32))
             T = target(xb, eb, x_t)
-            rows = [("input", x_t, torch.zeros_like(x_t))] + capture.partials(x.shape[-2] // 8, x.shape[-1] // 8)
+            rows = [("input", linear_skip(t)[:, None, None, None] * x_t, torch.zeros_like(x_t))] + capture.partials(x.shape[-2] // 8, x.shape[-1] // 8)
             for label, Fk, write in rows:
                 s = sums.setdefault(label, dict(loss=0.0, write_rms=0.0, error_bands=torch.zeros(len(BAND_NAMES), device=device)))
                 s["loss"] += per_sample_loss(Fk, xb, eb, x_t).sum().item()
@@ -115,14 +115,17 @@ def sample_reads(model, capture, decoder, prompt: Prompt, cfg: Config, out_dir: 
 
     def keep(module, args, out):
         step, x_t, t = len(calls) - 1, args[0].float(), calls[-1]
-        n = len(x_t) // 2
-        trajectory.append((1 - t) * x_t[:n] + t * (out[n:] + cfg.guidance * (out[:n] - out[n:])))
+        conditional = cfg.guidance == 1.0
+        n = len(x_t) if conditional else len(x_t) // 2
+
+        def combine(v: torch.Tensor) -> torch.Tensor:
+            return v if conditional else v[n:] + cfg.guidance * (v[:n] - v[n:])
+
+        trajectory.append((1 - t) * x_t[:n] + t * combine(out))
         if step in SAMPLE_STEPS:
-            partials = [("input", x_t, None)] + capture.partials(side // 8, side // 8)
-            x0 = []  # CFG on every partial, as the sampler applies it to F
-            for label, Fk, _ in partials:
-                Fk = Fk[n:] + cfg.guidance * (Fk[:n] - Fk[n:])
-                x0.append((label, (1 - t) * x_t[:n] + t * Fk))
+            init_slice = linear_skip(args[1].float())[:, None, None, None] * x_t
+            partials = [("input", init_slice, None)] + capture.partials(side // 8, side // 8)
+            x0 = [(label, (1 - t) * x_t[:n] + t * combine(Fk)) for label, Fk, _ in partials]
             save_strips(decoder, x0, t, step, out_dir)
 
     hooks = [model.register_forward_pre_hook(grab), model.register_forward_hook(keep)]
@@ -157,7 +160,7 @@ def save_strips(decoder, x0: list, t: float, step: int, out_dir: Path) -> None:
         head = np.zeros((res, per_row * res, 3), np.uint8)
         head[:, :res] = images[p, 0].transpose(1, 2, 0)
         Image.fromarray(np.concatenate([head, grid])).save(out_dir / f"prompt{prompt_index:02d}_step{step:02d}_t{t:.3f}.png")
-    (out_dir / "columns.txt").write_text("first row: the input x_t's estimate; then per attention period:\n" + " ".join(labels[1 : 1 + per_row]) + "\n")
+    (out_dir / "columns.txt").write_text("first row: the linear skip c(t)·x_t estimate; then per attention period:\n" + " ".join(labels[1 : 1 + per_row]) + "\n")
 
 
 def main(run_dir: str, step: int, out_dir: str, rows: int = 256) -> None:
