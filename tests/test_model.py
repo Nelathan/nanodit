@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, linear_skip, patchify, rope_angles, unpatchify
+from nanodit.model import BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -263,6 +263,24 @@ def test_the_long_skips_start_closed_and_once_open_carry_the_early_blocks_forwar
     for w in model.skips:
         w.data.fill_(1.0)
     assert not torch.allclose(model(x, t, prompt), closed)
+
+
+def test_a_long_skip_adds_the_early_slice_by_one_scalar_and_the_early_meta_by_the_other(model, prompt):
+    open_gates(model)  # depth 2: block 0's output goes into block 1
+    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
+    seen = {}
+    model.blocks[0].register_forward_hook(lambda m, args, out: seen.__setitem__("early", out.clone()))
+    model.blocks[1].register_forward_pre_hook(lambda m, args: seen.__setitem__("into", args[0].clone()))
+    model(x, t, prompt)
+    early, closed = seen["early"], seen["into"]
+    model.skips[0].data[:] = torch.tensor([0.5, 0.0])
+    model(x, t, prompt)
+    torch.testing.assert_close(seen["into"][..., :TOKEN_DIM], closed[..., :TOKEN_DIM] + 0.5 * early[..., :TOKEN_DIM])
+    torch.testing.assert_close(seen["into"][..., TOKEN_DIM:], closed[..., TOKEN_DIM:])
+    model.skips[0].data[:] = torch.tensor([0.0, 0.5])
+    model(x, t, prompt)
+    torch.testing.assert_close(seen["into"][..., :TOKEN_DIM], closed[..., :TOKEN_DIM])
+    torch.testing.assert_close(seen["into"][..., TOKEN_DIM:], hold(closed[..., TOKEN_DIM:] + 0.5 * early[..., TOKEN_DIM:]))
 
 
 def test_a_conv_block_writes_all_channels(prompt):

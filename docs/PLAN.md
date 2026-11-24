@@ -316,8 +316,8 @@ part; under the scalar gates Usui's step follows each writer row's scale demand 
 its norm bound. *Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-linear-skip): the held meta stream
 with long skips is a5's. State: open on the tables, what of them is needed: a bounded scalar read gain per block and
 part, and the write gates bounded per block about the shared t part, is the candidate. *Measured* (log
-2026-11-24-skip-scalars-chain): a slice and a meta scalar per long skip are level with the per-channel meta weights,
-the outermost subtracting the early slice; a chain of three skips around thirds costs in mid t.
+2026-11-24-skip-scalars-chain): a chain of three skips around thirds costs in mid t. *Decided* (2026-11-24, archive
+2026-11-24-long-skip-scalars): each long skip adds the early stream by a slice and a meta scalar.
 
 ---
 

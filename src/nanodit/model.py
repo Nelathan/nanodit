@@ -247,8 +247,8 @@ class DiT(nn.Module):
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
         self.blocks = nn.ModuleList(Block(width, kind) for kind in kinds)
-        # long skips: the meta channels after block i are added before block depth - 1 - i, by a per-channel weight
-        self.skips = nn.ParameterList(nn.Parameter(torch.zeros(width - TOKEN_DIM)) for _ in range(depth // 2))
+        # long skips: the stream after block i is added before block depth - 1 - i, by two scalars: [slice, meta]
+        self.skips = nn.ParameterList(nn.Parameter(torch.zeros(2)) for _ in range(depth // 2))
         self.refiner = nn.ModuleList(CaptionRefinerBlock() for _ in range(REFINER_DEPTH))
         self.init_weights()
 
@@ -292,9 +292,10 @@ class DiT(nn.Module):
         saved, receivers = [], len(self.blocks) - len(self.skips)
         for i, block in enumerate(self.blocks):
             if i >= receivers:
-                skip = self.skips[i - receivers] * saved.pop()
-                tokens = torch.cat([tokens[..., :TOKEN_DIM], hold(tokens[..., TOKEN_DIM:] + skip)], dim=-1)
+                (to_slice, to_meta), early = self.skips[i - receivers], saved.pop()
+                tokens = torch.cat([tokens[..., :TOKEN_DIM] + to_slice * early[..., :TOKEN_DIM],
+                                    hold(tokens[..., TOKEN_DIM:] + to_meta * early[..., TOKEN_DIM:])], dim=-1)
             tokens = block(tokens, mod, rope, text_tokens, prompt.mask, h, w)
             if i < len(self.skips):
-                saved.append(tokens[..., TOKEN_DIM:])
+                saved.append(tokens)
         return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()
