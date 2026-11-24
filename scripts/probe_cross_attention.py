@@ -1,4 +1,4 @@
-"""Cross attention as the trunk runs it (SDPA over captions padded to the longest row, a boolean key mask, GQA)
+"""Cross attention as the trunk ran it before joint attention (archive 2026-11-20-joint-attention): SDPA over captions padded to the longest row, a boolean key mask, GQA,
 against packed captions through `torch.nn.attention.varlen.varlen_attn`: time and peak memory of forward + backward
 for one attention block's cross attention, the backend SDPA dispatches to, and the largest output difference.
 

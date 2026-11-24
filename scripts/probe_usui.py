@@ -1,4 +1,9 @@
-"""How UsuiTrack treats nanodit's parameter shapes (archive 2026-11-01 row 2, archive 2026-11-12-fallback-params), on toy problems; prints, writes nothing."""
+"""How UsuiTrack treats nanodit's parameter shapes (archive 2026-11-01 row 2, archive 2026-11-12-fallback-params), on toy problems; prints, writes nothing.
+The shapes are those of the first model (log 2026-11-01-first-model-and-usui-wiring): a six-row adaLN with gate rows
+2 and 5 and a zero-initialized final layer, neither of which the current model has (SPEC §3, §5).
+
+usage: probe_usui.py
+"""
 import torch
 from usuitrack import UsuiTrack
 
