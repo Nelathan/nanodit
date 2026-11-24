@@ -72,8 +72,13 @@ The chain; slice, meta.
 - **The outermost skips subtract the early slice**: −0.44 from block 0 into block 23, −0.27 from block 1 into 22,
   and the chain's last link −0.39 into block 22; the slice scalars are positive from 11→12 to 4→19 (up to 0.17) and
   negative from 3→20 outward. *Hypothesis*: near the output the net takes part of the early working latent back out
-  of the slice. The meta scalars are largest on the innermost
-  skip (1.28) and stay positive along the chain (0.46 to 0.63).
+  of the slice.
+- **Correction (2026-11-24) on the innermost skip (`11→12`, meta `1.281`):** at even depth, `len(self.skips) = depth // 2`
+  saves block 11's output and pops it immediately before block 12 (`early == tokens`, zero blocks skipped). On the meta
+  channels, `hold((1 + s) · u) == hold(u)` is mathematically invariant for every `s > -1`, so `1.281` is bf16
+  rounding-noise drift under `StochasticAdamW` rather than a learned meta skip (and `0.018` on the slice is a plain
+  scalar rescaling between blocks 11 and 12). Excluding `11→12`, the mirrored meta scalars range from `−0.051` to
+  `+0.309`; the chain's meta scalars stay positive (`0.46` to `0.63`).
 - **The chain costs 0.0017 / 0.0013**, growing from 0.0005 at 1000, in mid t: 0.0033 to 0.0039 held-out from t 0.2
   to 0.6; it is ahead above t 0.8. Three links carry less than twelve mirrored ones; the runs do not separate the
   count from the chain's shape.

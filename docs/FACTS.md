@@ -9,9 +9,9 @@ entry points to where its evidence lives. The measurements that stood here befor
 
 - The averaged loss is flat over long stretches and says little. Read the loss and R² by t, and R² across steps at
   one t, never across t: it falls with t by construction (SPEC §8).
-- One seed is one draw. Before reading a difference, say what the seed spread at that length and size is; only one
-  pair is measured (log 2026-11-18-seed42). A same-seed rerun of the same config reproduces its score, so two
-  same-seed arms differ by the change and by the trajectory it sets off.
+- One seed is one draw. When a decision hangs on a small difference, weigh it against the seed spread at that length
+  and size; only one pair is measured (log 2026-11-18-seed42). A same-seed rerun of the same config reproduces its
+  score, so two same-seed arms differ by the change and by the trajectory it sets off.
 - Loss does not measure prompt following: the caption-against-null gap is small at every width. Prompt following is
   judged on samples and, partly, by the caption-use probe (`scripts/probe_caption_use.py`, a manual tool, run on a
   checkpoint when a conditioning change is read).
@@ -52,8 +52,12 @@ entry points to where its evidence lives. The measurements that stood here befor
   not the true share.
 - `torch.linalg.eigh` reads back to the host on CUDA, so each Usui step syncs and cannot be captured as one CUDA graph.
   At small batch the step is launch-bound, and the Usui step's fixed cost is most of it (PLAN H1).
-- Blocks compiled while a Molegrad frame waits for its fit break their graphs at its zero-gradient branch and hit the
-  recompile limit; `train.py` compiles once no frame waits. Compiled bf16 gradients are closer to fp32 than eager.
+- With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
+  block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth, `model.DiT.forward`) adds
+  a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
+  rounding noise (log 2026-11-24-skip-scalars-chain).
+- Blocks are compiled per block at startup (`train.py`, `compile_blocks`) since `frame_init="random"` leaves no
+  Molegrad frame waiting for a first-gradient fit. Compiled bf16 gradients are closer to fp32 than eager.
 - flex_attention has no backward on the CPU and refuses parameters that require grad even in a forward: tests that
   take gradients run on CUDA (`tests/conftest.py`). A mask built inside the compiled graph fails to lower under
   no_grad; the mask is built by the caller (`model.joint_attention`).

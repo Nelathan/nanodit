@@ -58,7 +58,7 @@ The 128 px latents were encoded from a torch bicubic antialiased resize of the 5
 
 ### B6. The data sets and the encode
 
-Its own topic doc: `topics/datasets-and-encode.md` (the sets, the fused encode, the 512-d token states, Fine-T2I and its buckets). State: text-to-image-2M is encoded fused at 128 and 256 px; Fine-T2I's last two subsets are being encoded; the merged set per aspect bucket and its stream are built (archive 2026-11-13-merged-training-set), the 128 px set waits on the encode. The bucket set is open in the topic. The subsets differ in caption quality (the LLaVA-captioned ones are weaker); the handbook's data recipe (equal weight per dataset, long captions only, `topics/scaling.md`) is not tried here.
+Its own topic doc: `topics/datasets-and-encode.md` (the sets, the fused encode, the 512-d token states, Fine-T2I and its buckets). State: both datasets are encoded and merged into `set_128` (archive 2026-11-13-merged-training-set); 256 px merged set is not yet built. The subsets differ in caption quality (the LLaVA-captioned ones are weaker); the handbook's data recipe (equal weight per dataset, long captions only, `topics/scaling.md`) is not tried here.
 
 ### B7. Defective captions in `set_128`
 
@@ -130,8 +130,8 @@ the shift. Settle: compare uniform and shifted grids on the eval grid.
 ### D5. FID, and what the lunara sets are for
 
 Keep lunara for FID or for fine-tuning later (2026-11-02). `moonworks/lunara-art-eval` (1,000 art prompts, each
-rendered by 8 models, with aesthetic, emotion and integrity scores) gives the checkpoint score's eval set: its 1,000
-Moonworks Lunara renders (SPEC §8; `eval_set` in the configs, `scripts/precompute_lunara.py`). `moonworks/lunara-aesthetic` (2,000 Lunara images, refined prompts) is held back
+rendered by 8 models, with aesthetic, emotion and integrity scores) gives the out-of-distribution score set: its 1,000
+Moonworks Lunara renders (SPEC §8; `lunara_set` in the configs, `scripts/precompute_lunara.py`). `moonworks/lunara-aesthetic` (2,000 Lunara images, refined prompts) is held back
 for an aesthetic fine-tune or as FID references. Open: when FID starts, on which features (Inception at 128 px is
 weak; FD-DINOv2 is the alternative), and against which reference set.
 
@@ -173,7 +173,7 @@ compose without a sign of a position fault.
 
 ### F2. adaLN scale init scale
 
-SPEC says "small random". Std 0.02 on the shared 512→4096 projection makes the
+SPEC says "small random". Std 0.02 on the shared 768→3072 projection makes the
 blocks' scale rows far from zero at init (log 2026-11-20-measurements-from-facts, init), so
 `1 + scale` starts far from 1. A fan-in-scaled or 10× smaller init would start near
 identity.
@@ -208,9 +208,8 @@ found as strong as model size (XL/2 against XL/8). Not measured here.
 
 The other direction (2026-11-05): a patch embed over 4× the latent area (`pixel_unshuffle(16)`, 512-d
 tokens), so the latent fills half of the 1024-wide stream and the slice readout is 512 channels; 16 tokens at 128 px, 64
-at 256 px. With it, whether the patch embed writes only the meta channels (the stream beyond the latent slice, the
-slice carrying the latent unchanged) or all channels as now (SPEC §3: identity on the slice, learned everywhere); meta only
-is preferred. A model change, so a fresh run, not a continuation (archive 2026-11-05, continuation lr).
+at 256 px. With it, whether the patch embed writes only the meta channels (now the trunk design, SPEC §3: `c(t)·x_t` on
+the slice, learned Linear on meta) or all channels. A model change, so a fresh run, not a continuation (archive 2026-11-05, continuation lr).
 
 Decided 2026-11-05: try it, if the cost is not too bad. A patch embed that just fills in the missing columns as meta
 channels should be an obvious success. The original idea was 128/512 and the stream is now 1024 wide, so to be bold try
@@ -367,7 +366,7 @@ in the past only `eigh` gave a stable aim, while with a diagonal aim simpler sol
 2026-11-02: fitting is the default and pretraining uses random frames; an option gives a pretraining run a random frame
 at init with the standard `eta`, no schedule, no refit (calling fit is dead; a geometric `eta` decay helped very short
 runs before, but was not worth keeping in the code, since more rank does the same); and the `eigh` calls are stacked.
-No random-frame comparison run: by step 1k the fitted frame has fully caught up, with zero difference. Both are usuitrack changes, on usuitrack `lab`. Also open: the pinned, non-blocking copy in `Stream` (4 syncs per step). Block compile measured
+No random-frame comparison run: by step 1k the fitted frame has fully caught up, with zero difference. Both are usuitrack changes, on usuitrack `lab`. Also open: the pinned, non-blocking copy in `Stream` (3 pageable H2D copies per micro-batch, 12 syncs per step at 4 micro-batches). Block compile measured
 on a free GPU: log 2026-11-20-measurements-from-facts, Sweep throughput.
 
 ---
@@ -409,8 +408,8 @@ takes t alone, without a shift; the caption is read by joint attention with a si
 t supplied once, into the meta channels at the patch embed, possibly re-injected every k blocks; static zero-init gates
 in place of the adaLN gates. *Hypothesis*: under x0 velocity the model takes the noisy latent and
 ships it, so only the first blocks need t, to know how carefully to touch it; the noise is overwritten fast, and deeper
-blocks clean, add coherence and the prompt. Free read first: how much the trained adaLN's six vectors vary with t
-over depth, from a checkpoint. State: parked. Krea 2 reports that dropping t conditioning underperformed its adaLN
+blocks clean, add coherence and the prompt. Free read done in log `2026-11-22-modulation-parts-write-scales` (adaLN's
+four vectors vary primarily by block and channel, weakly by t). State: parked. Krea 2 reports that dropping t conditioning underperformed its adaLN
 baseline and that t as tokens fell behind at 512 and 1024 px (`topics/conditioning.md`).
 
 ### J5. Several encoder layers instead of the last

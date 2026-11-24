@@ -56,13 +56,16 @@ blocks mix by a short convolution instead of attention, the caption is read insi
 stream carries the latent itself.
 
 - **Tokens and stream.** Primal VAE encodes an image into a 2-channel latent at half resolution; the DiT cuts it into
-  8×8 patches, 128 numbers each (64 tokens at 128 px). The stream is 768 wide: the first 128 channels are the raw
-  noisy patch, the other 640 a linear projection of it. The prediction is read straight off the first 128 channels
-  after the last block, with no final layer. Each block adds a correction to a stream that already holds the input.
-  Every block starts as the identity (its gates are zero), and under the *x0 velocity* target that untrained model
-  predicts zero velocity: it starts by passing the noisy latent through and learns what to correct.
+  8×8 patches, 128 numbers each (64 tokens at 128 px). The stream is 768 wide: the first 128 channels (the *slice*)
+  start at the linear skip `c(t)·x_t` — the best linear prediction of the target from the noisy patch — and the other
+  640 (the *meta* channels) are a linear projection of the raw patch, held at unit RMS. Every branch reads the slice
+  raw and the meta channels RMS-normed on their own; after every write, the meta channels are normed back to unit RMS
+  so they cannot grow with depth, while the slice accumulates raw corrections. Twelve mirrored long skips carry early
+  block outputs to their mirror blocks by two learned scalars each (one slice, one meta). The prediction is read
+  straight off the first 128 channels after the last block, with no final layer. Every block and skip starts closed
+  (zero gates), so the untrained model starts at the best linear prediction `c(t)·x_t`.
 - **Blocks.** A period of four repeats six times: conv, conv, attention, conv. Each block is a mixer (across tokens)
-  then a SwiGLU MLP (per token), each read through an RMS norm scaled per image by the timestep and written back
+  then a SwiGLU MLP (per token), each reading the split stream scaled per image by the timestep and written back
   through a per-image gate (adaLN-single, PixArt's: one projection shared by all blocks plus a small table per block).
   Each branch is normed before it writes, so a small read makes a small write: the MLP's output passes an RMS norm
   before its gate (sandwich norm), the conv's norm is on its read and attention's is per head.
