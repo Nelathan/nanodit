@@ -446,8 +446,12 @@ The slice starts at c(t)·x_t, near zero at high t, and every branch reads it ra
 take the early slice back off into the last blocks (log 2026-11-24-skip-scalars-chain). *Hypothesis*: the blocks read
 the noisy latent too small at high t and the skips spend themselves adding and removing gain. The candidate starts the
 slice at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and adds (c(t) − c_in(t))·x_t at the read-out, so F's linear part stays
-c(t)·x_t. Settle: `a5-c-in-6k` (`arm/c-in`) against `a5-skip-scalars-6k`, read on the loss by t, the stream probe
-and the mirrored skips' slice scalars. State: training.
+c(t)·x_t. *Measured* (log 2026-11-24-c-in): level overall, ahead in t 0–0.1 and behind in t 0.9–1 at every score;
+F's linear part stays right. `scripts/probe_slice_read.py` on it: the mirrored skips add 0.1 to 0.4 of the start back
+into blocks 15–21 at every t and the last two blocks take it off, so at high t the blocks' estimate is read under
+about 1.4·x_t. Next: `a5-c-in-skip-writes-6k` (`arm/c-in-skip-writes`), the skips carrying only the early slice's
+writes; read against `a5-c-in-6k` on the top of t. Not run: a slice starting empty, x_t only in the meta
+channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude. State: training.
 
 ---
 
