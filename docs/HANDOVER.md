@@ -44,6 +44,13 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 - Repin usuitrack to `lab` `311635f` (pinned at `92b23bc`); not while a run uses the venv.
 - Inits and bounds: the conv kernel as a Usui matrix; the groups on the fixed rule with ceilings.
 - `arm/simple-tables`: work in `stash@{0}`.
+- `fix/audit-cleanup` (worktree `/tmp/nanodit-audit-fixes`): an outside audit's fixes for the maintainer to review.
+  Its full test suite passes on the GPU (101). It conflicts with main in HANDOVER, PLAN, `scripts/train.py`,
+  `objective.py` and `test_objective.py`; main's `7e67b31` already drops the fft from the training loss, which its
+  `d0540ec` also does. The audit notes that the innermost mirrored skip (block 11 into 12) adds a block's output to
+  itself: a no-op on the meta channels (the hold removes a scale) and a scale on the slice; that holds by construction.
+- From the audit, not yet acted on: pageable host-to-device copies per micro-batch in `data.py`; the meta channels
+  RMS-normed in every read although held at unit RMS; `ada.1.bias` redundant with the per-block tables.
 - The cuda tests of the arms, when the GPU is free.
 - `topics/residual-lanes.md:54` still says the long skips need a code change; they are on main.
 
