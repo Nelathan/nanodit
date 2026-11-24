@@ -118,6 +118,6 @@ init share in brackets; blocks 2 and 6 are attention.
   falls with depth, from 0.42 to 0.15 of 0.64 on the 5×5 and from 0.35 to 0.14 of 0.49 on the 7×7.
 - **a 5 5 5 a 5 5 5 is level with a 3 3 3 a 3 3 3 at 6000** (−0.0002 / −0.0002), ahead on Lunara by up to 0.0020
   through 4000; against the base it is level on loss and behind decoder-weighted (+0.0039 / +0.0014).
-- **Throughput against the base**: groups of 32 cost nothing, groups of 128 3.8 %, the 5×5 and 7×7 over groups of
+- **Throughput against the base**: groups of 32 cost nothing, groups of 128 3.7 %, the 5×5 and 7×7 over groups of
   128 18 % and 26 %.
   Groups of 64 read 9 % below the base, below groups of 128; the in-run number on a shared GPU, not a benchmark.
