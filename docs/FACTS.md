@@ -8,7 +8,7 @@ entry points to where its evidence lives. The measurements that stood here befor
 ## Reading a result
 
 - The averaged loss is flat over long stretches and says little. Read the loss and R² by t, and R² across steps at
-  one t, never across t: it falls with t by construction (SPEC §8).
+  one t, never across t: it falls with t by construction.
 - One seed is one draw. When a decision hangs on a small difference, weigh it against the seed spread at that length
   and size; only one pair is measured (log 2026-11-18-seed42). A same-seed rerun of the same config reproduces its
   score, so two same-seed arms differ by the change and by the trajectory it sets off.
