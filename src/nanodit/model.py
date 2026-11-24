@@ -20,6 +20,7 @@ ADALN_STD = 0.02  # "small random" scale rows
 N_MOD = 4  # scale and gate for the token mixer (attention or conv), then for the MLP
 GATE_ROWS = (1, 3)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
+CONV_GROUP = 128  # channels per conv group: each output channel reads its group's channels at each tap
 KV_RATIO = 4  # query heads per key/value head
 REFINER_DEPTH = 2  # caption refiner blocks over the token states
 ROPE_FRACTION = 0.25  # of each axis' frequencies rotate: the fast ones; the slow ones barely turn on the grid and carry no position
@@ -113,9 +114,9 @@ def hold(meta: Tensor) -> Tensor:
 
 
 class Block(nn.Module):
-    """A conv block mixes tokens by LFM2's gated short conv, a depthwise 3x3 conv over the token grid between two
-    per-channel gates, and writes all channels. An attention block mixes with gated grouped-query joint attention:
-    the image tokens' queries read the image keys (RoPE) and the caption's keys (no RoPE) in one softmax, beside a
+    """A conv block mixes tokens by LFM2's gated short conv, a 3x3 conv over groups of CONV_GROUP channels on the
+    token grid between two per-channel gates, and writes all channels. An attention block mixes with gated
+    grouped-query joint attention: the image tokens' queries read the image keys (RoPE) and the caption's keys (no RoPE) in one softmax, beside a
     learned null key per KV head through which a head can write nothing."""
 
     def __init__(self, width: int, kind: BlockType):
@@ -127,7 +128,7 @@ class Block(nn.Module):
         self.is_conv = kind.mixer == "conv"
         self.table = nn.Parameter(torch.zeros(N_MOD, width))
         if self.is_conv:
-            self.conv = nn.Conv2d(width, width, 3, padding=1, groups=width, bias=False)
+            self.conv = nn.Conv2d(width, width, 3, padding=1, groups=width // CONV_GROUP, bias=False)
             self.out = nn.Linear(width, width, bias=False)
             self.conv_in = nn.Linear(width, 3 * width, bias=False)  # B, C and v
         else:

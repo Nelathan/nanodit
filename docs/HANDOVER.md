@@ -13,11 +13,12 @@ decoder-weighted loss left the score (2026-11-24, archive
 ## Where it stands (2026-11-24)
 
 The trunk is **a5** on `main` (SPEC §3): d768 × 24 at 128 px, the layout (conv, conv, attention, conv) × 6, the conv
-LFM2's gated short conv with a depthwise 3×3, joint attention with GQA (12 query heads, 3 KV heads) and a null key,
+LFM2's gated short conv with a 3×3 over groups of 128 channels, joint attention with GQA (12 query heads, 3 KV heads) and a null key,
 the split read (the slice raw, the meta normed), the meta channels held at unit RMS, twelve mirrored long skips each
-a slice and a meta scalar (the conv over groups of 128 is decided, not merged: below), the slice starting at
+a slice and a meta scalar, the slice starting at
 c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
-`a5-skip-scalars-6k` is a5 as on main at 6000 steps, the reference for 24-block arms.
+`a5-skip-scalars-6k` is main before the grouped conv (a depthwise 3×3) at 6000 steps, the reference for 24-block
+arms until main's grouped conv has a run of its own.
 
 ## The goal: the hero run
 
@@ -31,9 +32,9 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 
 | Feature | State | Where |
 |---|---|---|
-| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Not merged: the code is `arm/conv-groups` `5eae93b` (`BlockType.group`); needs SPEC, an archive note, PLAN G10 closed on the kernel | log 2026-11-24-conv-groups-128-and-kernels |
-| 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | same log |
-| Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; attention first is bad, more attention not worth its wall time and worse at 256 px | logs 2026-11-24-d8-kernel-layouts, 2026-11-24-attention-share |
+| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24), on main (`CONV_GROUP`); no 24-block reference run of it yet | archive 2026-11-24-conv-groups-128 |
+| 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | log 2026-11-24-conv-groups-128-and-kernels |
+| Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; more attention gains a little and costs 7 % of throughput at 128 px | archive 2026-11-24-conv-groups-128 |
 | The slice's start: x_t at unit RMS (c_in), the rest of the linear skip at the read-out | **The current topic.** Under c(t) the slice is near zero above t 0.8 for half the depth, and the mirrored skips add the early slice into the middle (+0.68 in all into blocks 13–19) and take it off at the end (−0.80 into blocks 20–23). Arm `arm/c-in` (`12ff766`), run `a5-c-in-6k`, training: the slice starts at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and the read-out adds (c(t) − c_in(t))·x_t in fp32; mirrored skips as on main. Read against `a5-skip-scalars-6k`: loss by t, and the skip scalars against its table in log 2026-11-24-skip-scalars-chain; the stream probe at 6000 on the arm alone (the reference keeps no checkpoint), against a5-1ep's profile. Write the scalars into the log note before the checkpoint goes | logs 2026-11-24-stream-by-t, 2026-11-24-skip-scalars-chain; PLAN K3 |
 | Skips: taps at the last residual points, in place of the mirrored skips | Designed after the slice's start is read, on top of the winner; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G11 |
 | The prompt supplied to the conv part (into the patch embed, or parallel to the conv) | Open, no design yet | PLAN J8 |
@@ -64,7 +65,7 @@ ends). Its log is `/tmp/nanodit-c-in.out`.
 
 ## Branches
 
-`main`: a5. Read and kept as records: `arm/conv-groups` (to merge, above), `arm/conv-groups-lr`, `arm/conv-lr`
+`main`: a5. Read and kept as records: `arm/conv-groups` (merged as the fixed group of 128), `arm/conv-groups-lr`, `arm/conv-lr`
 (the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. Training:
 `arm/c-in`. The older arms are records; `git branch --list 'arm/*'`.
 
