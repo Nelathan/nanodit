@@ -439,8 +439,8 @@ against a reference on the trunk's current model: the slice starting at `c_in·x
 c_in(t)·(slice − c_in·x_t)`, then on it the input added into the slice before the attention blocks with gains
 `g_i(t)` from zero. Read: loss by t on both sets, the learned `g_i(t)`, `scripts/probe_slice_read.py`. The final
 checkpoint of each arm is kept until this question closes.
-State: active; the read-out and input-gains arms read (topic, K3 read; logs 2026-11-25-c-in-readout,
-2026-11-25-c-in-input-gains), the clean-estimate start training.
+State: active; the read-out, input-gains and clean-estimate arms read (topic, K3 read; logs
+2026-11-25-c-in-readout, 2026-11-25-c-in-input-gains, 2026-11-25-c-in-wiener), the next arm waiting on the maintainer.
 
 ---
 

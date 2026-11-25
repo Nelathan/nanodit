@@ -267,12 +267,26 @@ log 2026-11-24-c-in;
 the arm below uses the unit-variance `k`, 0.055 at t 0.95).
 The reference's start is `c(t)·x_t = 2(1 − t)·k(t)·x_t`: twice the estimate at low t, a tenth of it at t 0.95.
 
-*Hypothesis*: the canvas wants the linear clean estimate, and the 30 learned scalars mostly rebuild that one
-function. The arm (`arm/c-in-wiener`, training): the slice starts at `k(t)·x_t`, `F = c(t)·x_t + c_in(t)·(slice −
-k(t)·x_t)`, no gains, no new
-parameters. Against the gains arm it shows whether the fixed function carries their gain; against the read-out arm
-the start alone at the same step scale. The second half's extra image at low t, which the fixed start does not
-give, is the part it can lose.
+*Hypothesis* (tested below): the canvas wants the linear clean estimate, and the 30 learned scalars mostly rebuild
+that one function.
+
+**The clean-estimate start** (`arm/c-in-wiener`, log 2026-11-25-c-in-wiener): the slice starts at `k(t)·x_t`,
+`F = c(t)·x_t + c_in(t)·(slice − k(t)·x_t)`, no gains, no new parameters. Level with the read-out arm overall (within
+0.0008 at every score) and behind the gains arm at every score, by 0.0006 to 0.0023. Against the read-out arm it is
+ahead in t 0.9–1 (by 0.0016 to 0.0061) and behind in t 0.3–0.5 from 2000 on (by 0.0006 to 0.0021), where `k` is 0.77 to 0.88
+times `c_in`; against the gains arm it is behind in t 0.3–0.7 (by 0.0005 to 0.0057) and ahead in t 0–0.1. Its canvas
+stays within 0.81 to 1.22 times `k(t)` through the depth, set by the skip scalars alike at every t. At t 0.35 and
+0.45 the gains arm's canvas is 1.20 to 1.27 times `k` into blocks 2–5, 1.03 to 1.10 into blocks 6–11, 0.70 to 0.87
+into blocks 12–13, and rises from 1.20 to 1.32 into block 14 to 1.55 to 1.98 into block 22 (unit-variance `k`;
+`probe_slice_read_6000.txt` in the run directories).
+
+So the hypothesis fails at mid t: the fixed estimate carries the gains arm's top of t, and not its middle. At t
+0.3–0.5 the loss is ordered clean estimate behind read-out behind gains at every score from 2000 on, on both sets.
+The clean-estimate canvas is below the read-out arm's in every block there; the gains arm's is above the read-out
+arm's only in blocks 2–5 and from block 14 on, below it in blocks 6–13. *Hypothesis*: what the gains arm adds at mid t
+is the input put back into the second half, more of it than any fixed start leaves there, and the start only sets
+the ends: low t wants the canvas near `k` (the gains arm, whose canvas from block 22 on is about 3.7 to 3.8 times `k`
+at t 0.05, is behind the clean-estimate start in t 0–0.1), high t wants the noise off.
 
 ## K2. An anisotropic target (AnisoFlow)
 

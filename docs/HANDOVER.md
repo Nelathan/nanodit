@@ -35,9 +35,11 @@ so far, against `a6-base-6k`:
   learned degree-4 Bernstein gain `g_i(t)` (6 × 5 fallback scalars). Ahead at every score; the gains take the input
   off the canvas at high t and add it at low t (log 2026-11-25-c-in-input-gains). `scripts/probe_input_gains.py`
   lives on that branch.
-Training: `arm/c-in-wiener` `6a983be`, `a6-c-in-wiener-6k`, from `/tmp/wt-a6-wiener`: the slice starts at
-`k(t)·x_t`, `k = (1−t)/((1−t)²+t²)`, the linear clean estimate (topic, K3 read); same read-out, no gains.
-Read it against both arms; if it is ambiguous, go back to the derivation before the next arm. Both read-out arms scale
+- `arm/c-in-wiener` `6a983be`, `a6-c-in-wiener-6k`: on the read-out arm, the slice starts at `k(t)·x_t`,
+  `k = (1−t)/((1−t)²+t²)`, the linear clean estimate; no gains. Level with the read-out arm, behind the gains arm
+  at every score (mid t), ahead of the read-out arm and level with the gains arm at the top of t (log 2026-11-25-c-in-wiener).
+The hypothesis that the gains rebuild `k` fails at mid t (topic, K3 read). Waiting on the maintainer: the next arm,
+the proposal being the input gains on top of the `k(t)` start. Both read-out arms scale
 the step on F by c_in(t) against main (up to 1.41 at t 0.5);
 `probe_residual_writes.py` takes F as the slice and does not apply on them.
 Each arm's final checkpoint is kept until the topic closes, on the maintainer's word (intermediate ones may go). The
@@ -70,7 +72,7 @@ solved yet.
 ## Runs and checkpoints
 
 Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints:
-`a6-base-6k`, `a6-c-in-readout-6k`, `a6-c-in-input-gains-6k` and, when it finishes, `a6-c-in-wiener-6k` (step 6000,
+`a6-base-6k`, `a6-c-in-readout-6k`, `a6-c-in-input-gains-6k`, `a6-c-in-wiener-6k` (step 6000,
 until the topic closes; each arm loads from its branch). Older ones, none of which loads on main (they have the ada bias;
 `a5-1ep`'s skips also the old per-channel shape), so a probe runs them from the commit they trained on: `a5-1ep` (all,
 on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
@@ -78,7 +80,7 @@ on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
 `a5-d8-a7a5-3333-6k` (step 6000). The power limit is 198 W (default 220 W); it resets on reboot
 (`pkexec nvidia-smi -pl 198`).
 
-Training: `a6-c-in-wiener-6k` from `/tmp/wt-a6-wiener` (remove it after the run). An arm runs from its committed
+Training: none. An arm runs from its committed
 branch in a worktree under `/tmp`, on the main checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts
 .venv/bin/python`; a worktree's own
 `uv sync` does not fit in `/tmp`), under `systemd-inhibit --what=sleep:idle`; the worktree is removed after the run.
