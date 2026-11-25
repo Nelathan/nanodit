@@ -1,6 +1,6 @@
 # What the network predicts: the target, its geometry and the skip
 
-Topic doc for PLAN Group K (K2, K3; K1 closed in archive 2026-11-22-a5-held-stream-and-linear-skip). It explains the objective from the ground up: what the network is asked for,
+Topic doc for PLAN Group K (K2, K3, the slice as a canvas; K1 closed in archive 2026-11-22-a5-held-stream-and-linear-skip). It explains the objective from the ground up: what the network is asked for,
 why the x0-velocity target behaves as it does, where the noisy input enters the prediction, and what the model
 measurably does with it. Sources: Ostris's thread (`references/ostris-x0-velocity-thread.md`, the figure
 `references/x0-velocity-targets.jpg`), the residual-gating handover §3.2 (the skip), EDM (Karras et al. 2022,
@@ -187,6 +187,65 @@ until the score moved to uniform t (archive 2026-11-23-timestep-sigma-1). *Measu
 2026-11-04-timestep-sigma); at depth 24 over one pass σ 0.7 led σ 1 at every eval, one seed each, the lead near one
 seed's resolution (archive 2026-11-18-timestep-sigma). The skip changes the work at the ends, so the arms' loss by t is where to read whether
 the distribution still fits.
+
+## K3. The slice as a canvas: what depends on t and what does not
+
+**The target in unit coordinates.** With `D = (1 − t)² + t²`, `α = (1 − t)/√D`, `β = t/√D` (α² + β² = 1), the input
+at unit RMS is `z = c_in(t)·x_t = αx + βε`, `c_in = 1/√D`, and its orthogonal direction is `w = βx − αε`, of unit
+variance for unit-variance latents. Exactly:
+
+**T = c(t)·x_t + c_in(t)·w**
+
+- The objective's own coefficients do not depend on t: `T = x_t + x − ε`, the full noise taken off and the full image
+  added at every t. What depends on t is only what x_t shows of each, and it is carried by two known functions,
+  c(t) (the linear part) and c_in(t) (the remainder's scale, 1 at the ends, √2 at the midpoint).
+- What the network has to produce is `ŵ = E[w | z]`, of unit scale at every t, turning from `−ε̂` at t = 0 to `x̂` at
+  t = 1. Its predictable part is the nonlinear structure; the rest of `w` is irreducible.
+- *Measured* (`scripts/probe_linear_skip.py`, the `linear` column of
+  `a5-c-in-skip-writes-6k/probe_linear_skip_6000.txt`): the loss of
+  `c(t)·x_t` on the held-out rows is `c_in(t)²·E[w²]`, with E[w²] from the latents' mean square 1.108, within 0.3 % at
+  every t: 1.105 against 1.1052 at t 0.05, 2.108 against 2.1025 at t 0.55, 1.224 against 1.2244 at t 0.95.
+
+**The canvas.** The slice is a canvas: a start plus every write, read raw by every block. A start `g(t)·x_t` holds
+the input's own mix of image and noise at every t; only its size can change, never its content. A block that
+refines its estimate reads the estimate and the start together; the read's per-channel scale scales both alike, and
+the meta channels cannot cancel the start, because the hold drops each token's amplitude. Only the mirrored skips,
+which carry early slices, can take the start back out, and their scalars are the same at every t.
+
+- **c(t) at the start** (the a5 reference, `a5-skip-scalars-6k`). At high t the canvas is clean (0.005·x_t at t 0.95) and the estimate `≈ x̂` is
+  written on nothing. At low t the canvas is `≈ 2x`, 0.44 of the read's energy against 0.17 at unit RMS, and the
+  estimate is a small write on a large image.
+- **c_in at the start** (log 2026-11-24-c-in). Unit RMS at every t, like the meta channels. At low t the canvas is
+  `≈ x` at half the reference's size: ahead by about 0.003 in t 0–0.1 at every score. At high t the canvas is `≈ ε` at RMS 1
+  and the image estimate is written on noise: behind at the top of t. The skips carry 0.24 to 0.41 of the start
+  into blocks 18–22 at every t (log 2026-11-25-c-in-skip-writes). The read-out took the writes unscaled, so they had
+  to be `c_in·ŵ`, largest at t 0.5, and the slice grew to 1.6 by block 21.
+- **The skips carrying only writes** (log 2026-11-25-c-in-skip-writes): the second half carries none of the start;
+  the top of t is still behind on Lunara, and the first half's writes grow to 0.14–0.83 while the innermost skips
+  take them off. With no t-dependent way to take the start out, the model builds one from the writes.
+- **min(c, c_in) at the start** (log 2026-11-25-c-in-capped): the top of t back at the reference, but behind by about
+  0.003 in t 0.2–0.5, at every score from 2000 on: below the crossing at t 0.4, where its start equals c_in's, and
+  above it, where it equals the reference's. Not explained by the canvas reading.
+- **The learned start** (a4, log 2026-11-22-skip-arms): a gain from 1.74 at t 0 to 0.27 at t 1, never zero at the
+  top, ahead of c(t) at t 0.95 on Lunara and behind at low t. Its gain was also F's linear part, so the loss pulled it
+  toward c(t).
+
+*Hypothesis*: every start tried fixes one gain of the input on the canvas for all t, and the two ends want opposite
+gains: low t wants the image on the canvas at unit size, high t wants the noise off it. The model has no gain on the
+input that it can set by t.
+
+**Design.** The inductive bias kept clean, so the target stays fully aligned:
+- The slice starts at `z = c_in(t)·x_t`: the canvas at unit RMS at every t, as the meta channels are.
+- `F = c(t)·x_t + c_in(t)·(slice − z)`: the known t-dependence carried by the two exact functions; the writes aim at
+  `ŵ`, of unit scale at every t, and the slice stays near unit RMS, below √2.
+- The input's gain on the canvas set by t through skips: z added into the slice before chosen blocks with a gain
+  `g_i(t)` from zero (a degree-4 Bernstein polynomial in t, five fallback scalars per skip), so the model can take the
+  noise off at high t and keep the image at low t. The learned `g_i(t)` are themselves the read of what the model
+  needs.
+
+**Settle:** the read-out alone (start z, `c_in` on the writes) against main, then with the input gains, on loss by
+t on both sets, the learned `g_i(t)`, and `scripts/probe_slice_read.py`. If the arms fail or are ambiguous, the
+reading goes back to this derivation before any further arm.
 
 ## K2. An anisotropic target (AnisoFlow)
 

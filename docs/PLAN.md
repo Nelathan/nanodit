@@ -291,6 +291,12 @@ part, and the write gates bounded per block about the shared t part, is the cand
 2026-11-24-x0-skip): skips from the input into every block in their place are level, costing 6 % of throughput; their
 last three blocks subtract the input slice, as the outermost mirrored skips do.
 
+### G12. Taps at the last residual points in place of the mirrored skips
+
+Whether the mirrored long skips are better replaced by taps that carry earlier residual points, slice and meta, into
+the last blocks. The mirrored skips go only once a replacement is designed and tested. State: no design yet; waits
+for K3, whose input gains change what the skips carry.
+
 ---
 
 ## Group H. Harness throughput
@@ -394,7 +400,7 @@ at 6000 steps, where few gates exceed 1 yet. State: proposed as superseded by G1
 Only attention reads the caption, and attention is six of the 24 blocks; the convs and MLPs see the prompt only
 through the stream. Candidates: the caption into the patch embed (the stream starts with it), or a read of it
 parallel to the conv. Into the conv or the MLP directly would put a per-image term inside a per-token mixer. Settle:
-one arm per candidate at 6000 steps against a5 on main, read on loss and on the caption gap
+one arm per candidate at 6000 steps against the trunk on main, read on loss and on the caption gap
 (`scripts/probe_caption_use.py`). State: open, no design.
 
 ---
@@ -410,7 +416,7 @@ Per-direction mixes of x0 and velocity targets, claimed to help in pixel space a
 tokens sit nearer pixel space. Settle: the spectrum of the 128-d token covariance first, then the paper. State: not
 read.
 
-### K3. The slice's start: x_t at unit RMS, the linear skip at the read-out
+### K3. The slice's start and the input's gain on it by t
 
 The slice starts at c(t)·x_t, near zero at high t, and every branch reads it raw. *Measured* (log
 2026-11-24-stream-by-t): above t 0.8 the slice stays near zero through half the depth; the outermost mirrored skips
@@ -427,7 +433,13 @@ nearly pure noise in the raw read. *Measured* (log 2026-11-25-c-in-capped): the 
 (`arm/c-in-capped`), c_in below t ≈ 0.4 and main's above, is behind overall (+0.0010 / +0.0009), back at the
 reference at the top of t, with half the low-t gain and behind by about 0.003 in t 0.2–0.5. c_in and skip-writes are level
 with main's c(t) start overall, the capped start behind. Not run: a slice starting empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
-State: read; for the maintainer to close.
+*Hypothesis* (topic, K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit scale at every t; every start
+fixes one gain of the input on the canvas for all t, and low t wants the image kept, high t the noise off. Next arms,
+against a reference on the trunk's current model: the slice starting at `c_in·x_t` with `F = c(t)·x_t +
+c_in(t)·(slice − c_in·x_t)`, then on it the input added into the slice before the attention blocks with gains
+`g_i(t)` from zero. Read: loss by t on both sets, the learned `g_i(t)`, `scripts/probe_slice_read.py`. The final
+checkpoint of each arm is kept until this question closes.
+State: active; the reference on the trunk's model first.
 
 ---
 
