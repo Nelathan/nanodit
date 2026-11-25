@@ -1,4 +1,4 @@
-"""Where each conv block's depthwise kernel puts its weight: the share of the kernel's squared weight on each ring
+"""Where each conv block's kernel puts its weight: the share of the kernel's squared weight on each ring
 of taps (ring r: the taps at Chebyshev distance r from the centre, r = 0 the centre), summed over channels, against
 the share a kernel drawn at init would have (every tap the same variance: the ring's tap count over k²). A ring
 above its init share is reach the block uses. Run with the model code the checkpoint was trained on.
@@ -27,11 +27,11 @@ def main(run_dir: str, step: int) -> None:
     for i, block in enumerate(model.blocks):
         if not block.is_conv:
             continue
-        w = block.conv.weight[:, 0]  # [width, k, k]
+        w = block.conv.weight  # [width, inputs per group, k, k]
         k = w.shape[-1]
         pos = torch.arange(k) - k // 2
         ring = torch.maximum(pos.abs()[:, None], pos.abs()[None, :])  # [k, k]
-        energy = w.square().sum(0)
+        energy = w.square().sum((0, 1))
         shares = [f"{energy[ring == r].sum() / energy.sum():.3f} ({(ring == r).sum().item() / k**2:.3f})" for r in range(k // 2 + 1)]
         print(f"{i:2d} {k}x{k}  " + "  ".join(shares), flush=True)
 

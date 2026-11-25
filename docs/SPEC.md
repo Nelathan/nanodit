@@ -46,7 +46,7 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | Width | 768 |
 | Depth | 24 layers |
 | Layout | A sequence of block types, repeated to the depth: conv, conv, attention, conv, so the 3rd, 7th, … block is attention and the last a conv. A block type names its mixer |
-| Mixer | LFM2's gated short conv: one Linear width → 3 × width from the modulated input gives B, C and v; a depthwise 3×3 conv over the token grid reads B ⊙ v; its read, RMS-normed without a gain, times C, goes through an output Linear width → width and the gate into all channels. No branch norm, so a small C makes a small write |
+| Mixer | LFM2's gated short conv: one Linear width → 3 × width from the modulated input gives B, C and v; a 3×3 conv over groups of 128 channels on the token grid reads B ⊙ v, each output channel reading its group's channels at each tap; its read, RMS-normed without a gain, times C, goes through an output Linear width → width and the gate into all channels. No branch norm, so a small C makes a small write |
 | Attention | Joint: the image tokens' queries read, in one softmax, the image keys and the caption's keys and values (a Linear 512 → key/value heads, its own k norm, no RoPE; padding masked). GQA: query heads of dim 64 (12 at width 768), a quarter as many key/value heads. Each head's read is RMS-normed without a gain |
 | Sink | A learned null key per key/value head with value 0, met by the query before RoPE: a head with logit b on it writes σ(lse − b) times its normed read, so it can write nothing |
 | Caption refiner | Two blocks over the caption's token states alone, at their native 512, before any attention block reads them. The states enter RMS-normed to unit RMS, and each branch reads the state RMS-normed without a gain: self-attention (8 heads of 64, QK RMSNorm, no RoPE, padding masked) then SwiGLU (hidden 4 × 512), each branch with a branch norm and a zero-initialised per-channel gate; no t and no image tokens, so they run once per sample |
@@ -81,7 +81,7 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | Null tokens | EmbeddingGemma 2's `<bos>` and `<eos>` states of the empty caption, learned from there | fallback |
 | Q, K, V (fused, GQA), the caption's k, v, the refiner's Linears | fan-in normal | Usui |
 | Null keys | zero | fallback |
-| Conv block input Linear (B, C, v), depthwise 3×3 and output Linear | fan-in normal | conv on the fallback, Linears on Usui |
+| Conv block input Linear (B, C, v), grouped 3×3 and output Linear | fan-in normal | conv on the fallback, Linears on Usui |
 | Sigmoid gate projection | fan-in normal (σ ≈ 0.5 at start) | Usui |
 | Attention out-proj | fan-in normal | Usui |
 | SwiGLU up / gate / down | fan-in normal | Usui |

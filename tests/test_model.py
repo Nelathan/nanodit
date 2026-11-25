@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
+from nanodit.model import CONV_GROUP, BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -312,6 +312,16 @@ def test_a_conv_block_mixes_only_neighbouring_tokens(prompt):
     moved = (second - first).abs().amax(-1).view(8, 8) > 0
     expected = torch.zeros(8, 8, dtype=torch.bool)
     expected[:2, :2] = True
+    assert torch.equal(moved, expected)
+
+
+def test_a_conv_channel_reads_the_channels_of_its_group_and_no_others():
+    conv = build(layout=PAIR).blocks[0].conv
+    x = torch.zeros(1, 512, 8, 8)
+    x[0, CONV_GROUP + 5, 4, 4] = 1  # one channel of the second group
+    moved = conv(x).abs().amax((0, 2, 3)) > 0
+    expected = torch.zeros(512, dtype=torch.bool)
+    expected[CONV_GROUP : 2 * CONV_GROUP] = True
     assert torch.equal(moved, expected)
 
 

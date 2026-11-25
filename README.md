@@ -70,8 +70,8 @@ stream carries the latent itself.
   Each branch is normed before it writes, so a small read makes a small write: the MLP's output passes an RMS norm
   before its gate (sandwich norm), the conv's norm is on its read and attention's is per head.
   The conditioning vector is the timestep alone; there is no shift, only scale and gate.
-- **The conv mixer** is LFM2's gated short conv: from the block's input, three projections B, C and v; a depthwise
-  3×3 convolution over the token grid reads B ⊙ v; its result, normalized, times C goes through an output projection
+- **The conv mixer** is LFM2's gated short conv: from the block's input, three projections B, C and v; a 3×3
+  convolution over groups of 128 channels on the token grid reads B ⊙ v; its result, normalized, times C goes through an output projection
   into all channels. It costs linearly in the number of tokens, so at large images it is cheap where attention is not,
   and it gives the network its sense of neighbourhood.
 - **Joint attention** in every fourth block: the image tokens' queries read, in one softmax, the image tokens' keys

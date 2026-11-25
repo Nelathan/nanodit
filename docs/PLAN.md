@@ -259,40 +259,11 @@ Open:
 
 Its own topic doc: `topics/weight-spectra.md` (the spectra of the pinned five-epoch run against pretrained models, the reading, the candidates). State: open, no arm agreed; the rank 0.5 arm and the dense-gradient probe are not wanted. New candidates: activation rank against weight rank per layer, and stochastic rounding switched off for a stretch; the stable rank per role is now logged at every eval. Over one pass of `a1-ref-1ep` every block role's stable rank falls and none turns upward (log 2026-11-18-a1-ref-1ep); read again over the long run's further epochs.
 
-### G10. The depthwise conv, placed differently
+### G10. The conv block's projections and padding
 
-The conv replaces attention in three of every four blocks (SPEC §3).
-*Decided* (2026-11-20, archive 2026-11-20-conv-block-lfm-norm-read): the conv block is LFM2's gated short conv with
-the norm on its read, writing all channels (SPEC §3). Open: the placement and reach below.
-*Measured* (log 2026-11-20-lfm-norm-read-1ep): at the end of one pass it loses R² on the band over three tokens at
-t 0.66 to 0.74 against the basic conv; not yet read on samples.
-
-Candidates (`references/handover-2026-11-12-residual-gating.md` E3, `references/gemini-thread-adaln-and-architecture.md`):
-- **A 5×5 or 7×7 kernel.** Another way to reach (a 16 × 16 grid in 8 convs instead of 15) without depth; it mixes
-  differently from two stacked 3×3s (one filter, no nonlinearity or gate between). Settle: 5×5 and 7×7 arms trained
-  at 128 px against a4's first 6000 steps, read on the held-out loss, on Lunara at 256 px (the larger grid, where
-  reach matters more) and on step time at 128 and 256 px (`scripts/bench_step.py` on the Lunara rows). *Measured*
-  (log 2026-11-21-conv-kernel-and-tanh-gates): 5×5 ahead on both sets within the seed spread, at about 1 % of
-  the step; 7×7 level, behind at high t on Lunara, slower. State: 5×5 waits for a decision.
-- **The kernel by depth.** Larger early, 3×3 late, and where attention sits: by thirds 7×7 / 5×5 / 3×3 and 5×5 /
-  3×3 / 3×3; phased, three (attention, 7×7), twelve 3×3, three (attention, 5×5); the period attention, 7×7, 5×5,
-  3×3. *Measured* (log 2026-11-21-conv-taps-a4-ref): after a pass the first 3×3 kernels stay near or outward of the
-  init share on the ring, the middle ones move to the centre, the last sit between. Settle: each at 6000 steps as
-  the kernel arms, read on loss and on `scripts/probe_conv_taps.py`. *Measured* (log 2026-11-22-conv-kernel-layouts):
-  the period gains and phased costs, each past the seed spread on three of four scores. *Measured*
-  (log 2026-11-22-conv-period-phase): the same period a block later, (3×3, attention, 7×7, 5×5), is level with the
-  base. *Measured* (log 2026-11-24-d8-kernel-layouts): at 8 blocks, a 7 a 5 3 3 3 3 (`a` attention) leads on loss
-  by twice the next layouts, its lead growing through 5000 steps; large kernels everywhere or one at the end
-  cost; attention first with 3×3s is level on loss. State: a 7 a 5 3 3 3 3 leads; which of its second attention at
-  block 2, its 7×7 and 5×5, or its 3×3 tail carries it, and what attention first adds to the prompt's use, are open;
-  superseded on the kernel by the groups below.
-  *Measured* (log 2026-11-24-conv-groups): a conv over groups of 32 channels gains at 8 blocks with its kernel
-  stepping √32 further relative to its scale; at a matched step it is about level. *Measured* (log
-  2026-11-24-conv-groups-128-and-kernels): groups of 128 gain most, in mid t, at 3.8 % of throughput; the kernel's lr
-  alone does not carry it; over groups of 128 the 5×5 and 7×7 everywhere lose to the 3×3, at 18 % and 26 % of the
-  base's throughput. *Measured* (log 2026-11-24-attention-share): over groups of 128, attention in three or four of
-  eight blocks gains on held-out and loses on Lunara's decoder-weighted loss at high t, costing 7 % of throughput; the
-  caption gap is unchanged. State: the 3×3 over groups of 128 in a5's layout leads.
+The conv replaces attention in three of every four blocks (SPEC §3). *Decided* (2026-11-24, archive
+2026-11-24-conv-groups-128): a 3×3 kernel over groups of 128 channels, in the layout (conv, conv, attention, conv).
+Open:
 - **The B, C and v projections thinned.** `conv_in` is 3 × 768² multiply-adds per token, against 9 × 768 × 128 for
   the 3×3 kernel over groups of 128. *Hypothesis*: B, C and v need fewer channels or a low rank. Settle: one arm with
   them at half the width against the conv over groups of 128, read on loss and throughput. State: proposed, no arm.
@@ -341,7 +312,7 @@ Open:
   when the activations are gone (`references/handover-2026-11-12-residual-gating.md`, E7). At depth 24 every block
   type repeats six times. A usuitrack change.
 - **Forward and backward are now 85 % of the step.** Further speed comes from the model's kernels more than from the
-  optimizer: compile, attention, the depthwise conv, FP8 (`topics/speedrun-ports.md`).
+  optimizer: compile, attention, the grouped conv, FP8 (`topics/speedrun-ports.md`).
 
 The 2026-11-02 profile below is of d768x12 on usuitrack `zero-init`: about 140 ms of each step was fixed and
 launch-bound, and the Usui step made about 14,700 of 19,500 launches and synced 9 times, once per `eigh` (log 2026-11-20-measurements-from-facts, Sweep
