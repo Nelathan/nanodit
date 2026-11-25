@@ -18,18 +18,23 @@ and a null key, every branch reading the stream as held (the slice raw, the meta
 adaLN projection without bias beside the per-block tables, twelve mirrored long skips each a slice and a meta scalar,
 the slice starting at c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
 
-No 24-block run is on this model yet: the grouped conv, the read without the meta norm and the adaLN without bias
-came in together, and no earlier checkpoint loads (the ada bias is gone). `configs/a6-base-6k.toml` is the reference
-for 24-block arms; it runs first.
+The grouped conv, the read without the meta norm and the adaLN without bias came in together, and no earlier
+checkpoint loads (the ada bias is gone). `a6-base-6k` (`configs/a6-base-6k.toml`, from `d9aa9a0`) is the reference
+for 24-block arms, training since 2026-11-25, about 462 img/s against the a5 reference's 493.
 
 ## The topic: the slice's start and the input's gain on it by t
 
 The derivation is in `topics/prediction-target.md` (K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit
 scale at every t; every start tried fixes one gain of the input on the canvas for all t, and low t wants the image
-kept, high t the noise off it. Next arms, each against `a6-base-6k`:
-1. The slice starting at `z = c_in(t)·x_t`, `F = c(t)·x_t + c_in(t)·(slice − z)`.
-2. On 1, z added into the slice before each of the 6 attention blocks with a gain `g_i(t)` from zero, a degree-4
-   Bernstein polynomial in t (5 fallback scalars per gain); the mirrored skips stay.
+kept, high t the noise off it. The arms, queued after the reference:
+1. `arm/c-in-readout` `a9d4d29`, `a6-c-in-readout-6k`: the slice starting at `z = c_in(t)·x_t`,
+   `F = c(t)·x_t + c_in(t)·(slice − z)`.
+2. `arm/c-in-input-gains` `e836da3`, `a6-c-in-input-gains-6k`, on 1: z added into the slice before each of the 6
+   attention blocks with a gain `g_i(t)` from zero, a degree-4 Bernstein polynomial in t (6 × 5 fallback scalars);
+   the read-out takes the total gain's z back out, so the gains reach F only through the blocks and the mirrored
+   skips, which copy early slices with their z. `scripts/probe_input_gains.py` on the branch reads g_i(t).
+Both scale the step on F by c_in(t) against main (up to 1.41 at t 0.5); `probe_residual_writes.py` takes F as the
+slice and does not apply on them.
 The number of arms follows the reads. Read each on loss by t on both sets, the learned `g_i(t)`, and
 `scripts/probe_slice_read.py`. If an arm fails or is ambiguous, go back to the derivation before the next arm.
 Each arm's final checkpoint is kept until the topic closes, on the maintainer's word (intermediate ones may go). The
@@ -68,13 +73,14 @@ commit they trained on: `a5-1ep` (all, on the maintainer's word), `a5-1ep-anneal
 `a5-d8-a7a5-3333-6k` (step 6000). The power limit is 198 W (default 220 W); it resets on reboot
 (`pkexec nvidia-smi -pl 198`).
 
-Nothing is training; no worktrees. An arm runs from its committed branch in a detached worktree under `/tmp`, on the
+Training: `a6-base-6k`, then `/tmp/nanodit-queue.sh` runs the two arms in turn, from the worktrees
+`/tmp/wt-a6-base`, `/tmp/wt-a6-readout`, `/tmp/wt-a6-gains` (remove each after its run). An arm runs from its committed branch in a detached worktree under `/tmp`, on the
 main checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`; a worktree's own
 `uv sync` does not fit in `/tmp`), under `systemd-inhibit --what=sleep:idle`; the worktree is removed after the run.
 
 ## Branches
 
-`main`: a6. Read and kept as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the
+`main`: a6. Training: `arm/c-in-readout`, `arm/c-in-input-gains` (above). Read and kept as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the
 grouped conv), `a6/conv-groups` (merged), `arm/conv-groups`, `arm/conv-groups-lr`, `arm/conv-lr` (the conv kernels'
 lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records;
 `git branch --list 'arm/*'`.
