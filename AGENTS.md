@@ -99,6 +99,9 @@ How to write them:
   path. The trunk carries the design plus the switches of questions still open, nothing else.
 - One implementation of each thing. No parallel compiled and uncompiled paths, no second copy of a model
   construction or an encoder call in another script.
+- No redundancy. A parameter another one absorbs (a bias beside a per-block offset), a norm on what is already
+  normed, a script that repeats another, a dependency nothing imports, a type or config layer for a single choice:
+  each is slop and is deleted, not tolerated. When a change makes something redundant, remove it in the same change.
 - When a model invariant changes (stream scaling, skip shape, modulation rows, guidance path), update every probe and
   helper script that reads it in the same change.
 - When a data layout changes, the data is migrated and the old layout is removed from the code. No side files, no
