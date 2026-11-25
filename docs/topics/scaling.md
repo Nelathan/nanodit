@@ -53,16 +53,16 @@ convention is a shift toward noise with σ 0.8, against σ 1 and no shift at 128
 
 ## The budget, in this model's terms
 
-Image parameters N from `scripts/count_params.py`. At TPP 50: d768 × 24 (224.9M) needs 11.2B tokens, d768 × 32
-(299.9M) 15.0B, d1024 × 20 (333.2M) 16.7B, d1024 × 28 (466.4M) 23.3B.
+Image parameters N from `scripts/count_params.py`. At TPP 50: d768 × 24 (240.7M) needs 12.0B tokens, d768 × 32
+(321.0M) 16.1B, d1024 × 20 (350.8M) 17.5B, d1024 × 28 (491.0M) 24.6B.
 
 `set_128` less its excluded rows is 8,236,215 rows: 527M image tokens per epoch at 128 px (64 per image), 2.11B at
-256 px (256 per image). Eight epochs at 128 px and three at 256 px are 10.5B tokens, TPP 47 for d768 × 24.
+256 px (256 per image). Eleven epochs at 128 px and three at 256 px are 12.1B tokens, TPP 50 for d768 × 24.
 Repetition stays far below the handbook's 50 passes.
 
 At TPP 50 the compute is C = 6 · N · 50N = 300 N², so twice the compute buys √2 the parameters, not twice. A budget
-twice that of d768 × 24 at TPP 50 is about 270M image parameters (d768 × 32 or d1024 × 20). d1024 × 28 (about twice
-the parameters) at TPP 50 is four times the compute; trained in twice the time it sits at about TPP 23, under half of optimal
+twice that of d768 × 24 at TPP 50 is about 340M image parameters (d768 × 32 or d1024 × 20). d1024 × 28 (about twice
+the parameters) at TPP 50 is four times the compute; trained in twice the time it sits at about TPP 24, under half of optimal
 data. Where the iso-FLOP parabola is flat this costs little; how flat it is here is not measured.
 
 The handbook's shape optimum (28 to 34) puts d768 × 24 (32) on it, d768 × 32 (24) on the deep side, between the

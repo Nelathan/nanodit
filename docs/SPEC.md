@@ -107,7 +107,7 @@ At step 0 the zero gates make every block and every refiner block the identity, 
 
 About 50 image tokens per image parameter in all:
 
-1. 128 px — eight epochs at batch 256.
+1. 128 px — eleven epochs at batch 256.
 2. 256 px — three epochs, continued from the 128 px checkpoint, timestep shift raised.
 
 ## 8. Sampling and eval
