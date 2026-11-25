@@ -38,10 +38,19 @@ so far, against `a6-base-6k`:
 - `arm/c-in-wiener` `6a983be`, `a6-c-in-wiener-6k`: on the read-out arm, the slice starts at `k(t)·x_t`,
   `k = (1−t)/((1−t)²+t²)`, the linear clean estimate; no gains. Level with the read-out arm, behind the gains arm
   at every score (mid t), ahead of the read-out arm and level with the gains arm at the top of t (log 2026-11-25-c-in-wiener).
-The hypothesis that the gains rebuild `k` fails at mid t (topic, K3 read). Waiting on the maintainer: the next arm,
-the proposal being the input gains on top of the `k(t)` start. Both read-out arms scale
-the step on F by c_in(t) against main (up to 1.41 at t 0.5);
-`probe_residual_writes.py` takes F as the slice and does not apply on them.
+The hypothesis that the gains rebuild `k` fails at mid t (topic, K3 read). The read-out arms scale the step on F by
+c_in(t) against main (up to 1.41 at t 0.5); `probe_residual_writes.py` takes F as the slice and does not apply on
+them.
+
+Then, for observation, on a baseline without the confounds (topic, K3, "The curves on the raw start"):
+- `arm/raw-no-skips` `654b922`, `raw-no-skips-6k`: the slice starts at x_t, no long skips, t uniform. 0.0104 behind
+  `a6-base-6k` at 6000, ahead at both ends of t (log 2026-11-25-raw-no-skips).
+- `arm/raw-input-curves` `420c8dc`, `raw-input-curves-6k`: 24 Bernstein curves
+  inject_i(t)·x_t before every block (bf16 stochastic rounding), out_gain(t) and out_skip(t) at the read-out.
+  0.0071 ahead of the raw start, 0.0033 behind `a6-base-6k` on held-out; the canvas loud at low t and growing with depth, the
+  first blocks taking the input off at high t (log 2026-11-25-raw-input-curves). `scripts/probe_input_curves.py`
+  lives on that branch.
+Waiting on the maintainer: which curves to drop or distil.
 Each arm's final checkpoint is kept until the topic closes, on the maintainer's word (intermediate ones may go). The
 c_in, skip-writes and capped arms' were deleted while it was open; their probe outputs and skip scalars stay in their
 run directories.
@@ -72,7 +81,8 @@ solved yet.
 ## Runs and checkpoints
 
 Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints:
-`a6-base-6k`, `a6-c-in-readout-6k`, `a6-c-in-input-gains-6k`, `a6-c-in-wiener-6k` (step 6000,
+`a6-base-6k`, `a6-c-in-readout-6k`, `a6-c-in-input-gains-6k`, `a6-c-in-wiener-6k`, `raw-no-skips-6k`,
+`raw-input-curves-6k` (step 6000,
 until the topic closes; each arm loads from its branch). Older ones, none of which loads on main (they have the ada bias;
 `a5-1ep`'s skips also the old per-channel shape), so a probe runs them from the commit they trained on: `a5-1ep` (all,
 on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
@@ -87,7 +97,8 @@ branch in a worktree under `/tmp`, on the main checkout's environment (`PYTHONPA
 
 ## Branches
 
-`main`: a6. The topic's arms: `arm/c-in-readout`, `arm/c-in-input-gains`, `arm/c-in-wiener` (above). Read and kept
+`main`: a6. The topic's arms: `arm/c-in-readout`, `arm/c-in-input-gains`, `arm/c-in-wiener`, `arm/raw-no-skips`,
+`arm/raw-input-curves` (above). Read and kept
 as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the grouped conv),
 `a6/conv-groups` (merged), `arm/conv-groups`, `arm/conv-groups-lr`, `arm/conv-lr` (the conv kernels'
 lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records;

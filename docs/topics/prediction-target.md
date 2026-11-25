@@ -288,6 +288,31 @@ is the input put back into the second half, more of it than any fixed start leav
 the ends: low t wants the canvas near `k` (the gains arm, whose canvas from block 22 on is about 3.7 to 3.8 times `k`
 at t 0.05, is behind the clean-estimate start in t 0–0.1), high t wants the noise off.
 
+**The curves on the raw start** (*Decided*, for observation; branch-only, a distilled curve merges later). The arms
+above confound the start with the skips and with logit-normal t, which leaves the ends of t with few samples. A new
+baseline without either: the slice starts at x_t itself, no c(t), no long skips, t uniform (`arm/raw-no-skips`,
+log 2026-11-25-raw-no-skips). On it, 26 curves, each a degree-4 Bernstein polynomial in t, unbounded
+(`arm/raw-input-curves`, log 2026-11-25-raw-input-curves): inject_i(t)·x_t added to the slice before every block,
+from zero, each injection rounded to bf16 stochastically; `F = out_gain(t)·(slice − (1 + Σ inject_i)·x_t) +
+out_skip(t)·x_t`, both from one. The curves are the read; which to drop or replace is decided from them.
+
+**Read** (6000 steps):
+- The raw start is behind `a6-base-6k` by about 0.010 at 6000, ahead in t 0–0.1 and 0.9–1, where uniform t puts
+  more samples than logit-normal, and behind in between; the blocks learn c(t) themselves (F's linear part within 0.025 of it).
+- The curves are ahead of the raw start at every score, by 0.0044 to 0.0080, most at t 0.4–0.5; 0.0033 (held-out) and 0.0031
+  (Lunara) behind `a6-base-6k` at 6000.
+- Every inject curve is largest at t 0 on the sampled t; the injections before blocks 10–23 are the large ones (0.45 to 1.24 at
+  t 0). The canvas into the last block is 14.5 times x_t at t 0.05, 4.8 at t 0.45, 1.39 at t 0.95. At high t the
+  injections before blocks 0–6 are negative and the canvas falls to 0.37 into block 6.
+- The blocks' own writes keep one scale across t (RMS 1.44 to 1.83 after the last block); the canvas is 10 times
+  them at t 0.05 and 0.87 times at t 0.95. out_gain is 0.41 to 0.49 from t 0.25 on, 0.17 at t 0.05; out_skip follows
+  c(t) up to t 0.5 and stays at 0.56 at the top, where the writes carry the rest of the slope.
+
+*Hypothesis*: the input's loudness on the canvas against the writes is what each t wants the blocks to read: at low
+t the input is nearly the image and dominates the read in every block, deeper more; at high t it is mostly noise and
+sits at the writes' scale, taken under it in the first blocks. The blocks write at one scale, and out_gain sets
+what that scale means on F.
+
 ## K2. An anisotropic target (AnisoFlow)
 
 Source: Zirvi, Chen et al., "Learning Anisotropic Prediction Targets for Flow Models", https://hanshengchen.com/anisoflow/.
