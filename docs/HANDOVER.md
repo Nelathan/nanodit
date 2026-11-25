@@ -34,8 +34,8 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 | Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Ready to merge on `a6/conv-groups` `299b3cc` (from main at `39969d1`): `CONV_GROUP = 128` in the model, SPEC, README, probe_conv_taps, a test, archive note 2026-11-24-conv-groups-128, PLAN G10 down to the projections and padding; CPU and GPU suites pass on the branch (102, 2026-11-25). Its HANDOVER conflicts with this one; on merge, keep this one and mark the row merged | log 2026-11-24-conv-groups-128-and-kernels |
 | 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | same log |
 | Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; attention first is bad, more attention not worth its wall time and worse at 256 px | logs 2026-11-24-d8-kernel-layouts, 2026-11-24-attention-share |
-| The slice's start | **The current topic.** Under c(t) the slice is near zero above t 0.8 for half the depth. c_in (`arm/c-in`, run `a5-c-in-6k`: the start at x_t at unit RMS, the read-out adding (c(t) − c_in(t))·x_t) is level overall, ahead by about 0.003 in t 0–0.1, behind at the top of t. With the skips carrying only writes (`arm/c-in-skip-writes`, `a5-c-in-skip-writes-6k`) the same; the top deficit smaller on held-out and at five of six Lunara scores, still behind on Lunara at 6000. Training: `a5-c-in-capped-6k` (`arm/c-in-capped` `0ce6307`), the start at min(c(t), c_in(t))·x_t; read against `a5-skip-scalars-6k` and `a5-c-in-6k` by t, then main's `scripts/probe_slice_read.py` (not on the arm's branch) with `PYTHONPATH=/tmp/nanodit-c-in-capped/src:/tmp/nanodit-c-in-capped/scripts`, and `probe_linear_skip.py`, on its checkpoint, scalars saved before it goes | logs 2026-11-24-c-in, 2026-11-25-c-in-skip-writes; PLAN K3 |
-| Skips: taps at the last residual points, in place of the mirrored skips | Designed after the slice's start is read, on top of the winner; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G11 |
+| The slice's start | **Read; for the maintainer to close.** Three arms against main's c(t)·x_t start (`a5-skip-scalars-6k`): two level overall, one behind. c_in (`arm/c-in`, x_t at unit RMS, the read-out adding (c(t) − c_in(t))·x_t): level, ahead by about 0.003 in t 0–0.1, behind at the top of t. The skips carrying only writes on top (`arm/c-in-skip-writes`): the same, the top deficit smaller on held-out. The start at min(c(t), c_in(t))·x_t (`arm/c-in-capped`): behind by 0.001, the top back at the reference, behind by about 0.003 in t 0.2–0.5 | logs 2026-11-24-c-in, 2026-11-25-c-in-skip-writes, 2026-11-25-c-in-capped; PLAN K3 |
+| Skips: taps at the last residual points, in place of the mirrored skips | Designed on main's c(t) start unless the slice's start closes otherwise; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G11 |
 | The prompt supplied to the conv part (into the patch embed, or parallel to the conv) | Open, no design yet | PLAN J8 |
 | The conv block's B, C, v projections thinned | Open, no arm | PLAN G10 |
 | Conv padding | Open, no arm | PLAN G10 |
@@ -58,16 +58,15 @@ them from the commit they trained on), `a5-1ep-anneal6k` (36000, 38173), `a4-ref
 (38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000). The
 power limit is 198 W (default 220 W); it resets on reboot (`pkexec nvidia-smi -pl 198`).
 
-`a5-c-in-capped-6k` is training, from the worktree `/tmp/nanodit-c-in-capped` (detached at `0ce6307`) on the main
-checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`; a worktree's own `uv sync`
-does not fit in `/tmp`); its log is `/tmp/nanodit-c-in-capped.out`. Remove the worktree when the run ends.
-`a5-c-in-6k` and `a5-c-in-skip-writes-6k` keep no checkpoint; their skip scalars are in `skip_scalars.txt` in each run directory.
+Nothing is training; no worktrees. A worktree run uses the main checkout's environment
+(`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`); a worktree's own `uv sync` does not fit in `/tmp`.
+`a5-c-in-6k`, `a5-c-in-skip-writes-6k` and `a5-c-in-capped-6k` keep no checkpoint; their skip scalars and probe
+outputs are in each run directory.
 
 ## Branches
 
-`main`: a5. `a6/conv-groups`: the grouped conv, to merge (above). Read and kept as records: `arm/conv-groups`, `arm/c-in`, `arm/c-in-skip-writes`, `arm/conv-groups-lr`, `arm/conv-lr`
-(the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. Training:
-`arm/c-in-capped`. The older arms are records; `git branch --list 'arm/*'`.
+`main`: a5. `a6/conv-groups`: the grouped conv, to merge (above). Read and kept as records: `arm/conv-groups`, `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped`, `arm/conv-groups-lr`, `arm/conv-lr`
+(the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records; `git branch --list 'arm/*'`.
 
 ## Code facts that are not obvious from SPEC
 

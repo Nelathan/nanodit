@@ -452,12 +452,11 @@ F's linear part stays right. *Measured* (log 2026-11-25-c-in-skip-writes): on c_
 slice's writes (`arm/c-in-skip-writes`) the second half carries none of it, the low-t gain stays, the top of t is
 still behind on Lunara at 6000 and the first half's writes grow to 0.14–0.83 into blocks 3–9. *Hypothesis*: the start's size is the
 lever both ways, under c(t) about 2·x_t at low t drowns the blocks' writes, under c_in x_t at unit RMS at high t is
-nearly pure noise in the raw read. Next: `a5-c-in-capped-6k` (`arm/c-in-capped` `0ce6307`), the start at
-min(c(t), c_in(t))·x_t, c_in below t ≈ 0.4 and main's c(t) above; read against both. Gain at low t and level at the top: the capped start is the candidate for a6;
-the gain gone: c_in's gain needs its larger start above t 0.4 too; the top still behind: the deficit is not the
-high-t start's size. Not run: a slice starting
-empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
-State: training.
+nearly pure noise in the raw read. *Measured* (log 2026-11-25-c-in-capped): the start at min(c(t), c_in(t))·x_t
+(`arm/c-in-capped`), c_in below t ≈ 0.4 and main's above, is behind overall (+0.0010 / +0.0009), back at the
+reference at the top of t, with half the low-t gain and behind by about 0.003 in t 0.2–0.5. c_in and skip-writes are level
+with main's c(t) start overall, the capped start behind. Not run: a slice starting empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
+State: read; for the maintainer to close.
 
 ---
 
