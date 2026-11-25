@@ -12,33 +12,43 @@ decoder-weighted loss left the score (2026-11-24, archive
 
 ## Where it stands (2026-11-25)
 
-The trunk is **a5** on `main` (SPEC §3): d768 × 24 at 128 px, the layout (conv, conv, attention, conv) × 6, the conv
-LFM2's gated short conv with a depthwise 3×3, joint attention with GQA (12 query heads, 3 KV heads) and a null key,
-the split read (the slice raw, the meta normed), the meta channels held at unit RMS, twelve mirrored long skips each
-a slice and a meta scalar (the conv over groups of 128 is decided, ready on a branch: below), the slice starting at
-c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
-`a5-skip-scalars-6k` is a5 as on main at 6000 steps, the reference for 24-block arms.
+The trunk is **a6** on `main` (SPEC §3): d768 × 24 at 128 px, the layout (conv, conv, attention, conv) × 6, the conv
+LFM2's gated short conv with a 3×3 over groups of 128 channels, joint attention with GQA (12 query heads, 3 KV heads)
+and a null key, every branch reading the stream as held (the slice raw, the meta channels at unit RMS), one shared
+adaLN projection without bias beside the per-block tables, twelve mirrored long skips each a slice and a meta scalar,
+the slice starting at c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1).
+
+No 24-block run is on this model yet: the grouped conv, the read without the meta norm and the adaLN without bias
+came in together, and no earlier checkpoint loads (the ada bias is gone). `configs/a6-base-6k.toml` is the reference
+for 24-block arms; it runs first.
+
+## The topic: the slice's start and the input's gain on it by t
+
+The derivation is in `topics/prediction-target.md` (K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit
+scale at every t; every start tried fixes one gain of the input on the canvas for all t, and low t wants the image
+kept, high t the noise off it. Next arms, each against `a6-base-6k`:
+1. The slice starting at `z = c_in(t)·x_t`, `F = c(t)·x_t + c_in(t)·(slice − z)`.
+2. On 1, z added into the slice before each of the 6 attention blocks with a gain `g_i(t)` from zero, a degree-4
+   Bernstein polynomial in t (5 fallback scalars per gain); the mirrored skips stay.
+The number of arms follows the reads. Read each on loss by t on both sets, the learned `g_i(t)`, and
+`scripts/probe_slice_read.py`. If an arm fails or is ambiguous, go back to the derivation before the next arm.
+Each arm's final checkpoint is kept until the topic closes, on the maintainer's word (intermediate ones may go). The
+c_in, skip-writes and capped arms' were deleted while it was open; their probe outputs and skip scalars stay in their
+run directories.
 
 ## The goal: the hero run
 
-The long run is sized at 50 image tokens per parameter (`topics/scaling.md`, The budget). About half its wall time
-goes to 128 px, about 16 passes of `set_128`; the 128 px part is planned first. Disk space for the 256 px set is not
+The long run is sized at 50 image tokens per parameter (`topics/scaling.md`, The budget). SPEC §7 splits it as eleven
+passes of `set_128` and three at 256 px; the 128 px part is planned first. Disk space for the 256 px set is not
 solved yet.
 
-## a6: what goes in, and the state of each
-
-a6 is the next trunk: a5 with the decided rows below merged, and the open ones as they settle.
+## Open beside the topic
 
 | Feature | State | Where |
 |---|---|---|
-| Conv over groups of 128 channels, 3×3 | *Decided* (2026-11-24): kept. Ready to merge on `a6/conv-groups` `299b3cc` (from main at `39969d1`): `CONV_GROUP = 128` in the model, SPEC, README, probe_conv_taps, a test, archive note 2026-11-24-conv-groups-128, PLAN G10 down to the projections and padding; CPU and GPU suites pass on the branch (102, 2026-11-25). Its HANDOVER conflicts with this one; on merge, keep this one and mark the row merged | log 2026-11-24-conv-groups-128-and-kernels |
-| 5×5 and 7×7 kernels | *Decided* (2026-11-24): dropped; no gain even over groups of 128 | same log |
-| Layout: three convs per attention, conv first and last, (conv, conv, attention, conv) × 6 | *Decided* (2026-11-24): kept; attention first is bad, more attention not worth its wall time and worse at 256 px | logs 2026-11-24-d8-kernel-layouts, 2026-11-24-attention-share |
-| The slice's start | **Read; for the maintainer to close.** Three arms against main's c(t)·x_t start (`a5-skip-scalars-6k`): two level overall, one behind. c_in (`arm/c-in`, x_t at unit RMS, the read-out adding (c(t) − c_in(t))·x_t): level, ahead by about 0.003 in t 0–0.1, behind at the top of t. The skips carrying only writes on top (`arm/c-in-skip-writes`): the same, the top deficit smaller on held-out. The start at min(c(t), c_in(t))·x_t (`arm/c-in-capped`): behind by 0.001, the top back at the reference, behind by about 0.003 in t 0.2–0.5 | logs 2026-11-24-c-in, 2026-11-25-c-in-skip-writes, 2026-11-25-c-in-capped; PLAN K3 |
-| Skips: taps at the last residual points, in place of the mirrored skips | Designed on main's c(t) start unless the slice's start closes otherwise; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G11 |
+| Skips: taps at the last residual points, in place of the mirrored skips | Waits for the topic; meta taps included. The mirrored skips go only once a replacement is designed and tested | PLAN G12 |
 | The prompt supplied to the conv part (into the patch embed, or parallel to the conv) | Open, no design yet | PLAN J8 |
-| The conv block's B, C, v projections thinned | Open, no arm | PLAN G10 |
-| Conv padding | Open, no arm | PLAN G10 |
+| The conv block's B, C, v projections thinned; conv padding | Open, no arm | PLAN G10 |
 
 ## Waiting, not now
 
@@ -47,26 +57,27 @@ a6 is the next trunk: a5 with the decided rows below merged, and the open ones a
 - `arm/simple-tables`: work in `stash@{0}`.
 - The innermost mirrored skip (block 11 into 12) adds a block's output to itself: a no-op on the meta channels and a
   scale on the slice (FACTS). Not changed while the mirrored skips stand.
-- From the outside audit (merged), not yet acted on: pageable host-to-device copies per micro-batch in `data.py`; the meta channels
-  RMS-normed in every read although held at unit RMS; `ada.1.bias` redundant with the per-block tables.
+- Pageable host-to-device copies per micro-batch in `data.py` (from the outside audit).
 
 ## Runs and checkpoints
 
-Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints: `a5-1ep` (all,
-kept on the maintainer's word; they do not load on main, their skips have the old per-channel shape, so a probe runs
-them from the commit they trained on), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep` (32173) and its anneal
-(38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000). The
-power limit is 198 W (default 220 W); it resets on reboot (`pkexec nvidia-smi -pl 198`).
+Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints, none of which loads
+on main (they have the ada bias; `a5-1ep`'s skips also the old per-channel shape), so a probe runs them from the
+commit they trained on: `a5-1ep` (all, on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
+(32173) and its anneal (38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`,
+`a5-d8-a7a5-3333-6k` (step 6000). The power limit is 198 W (default 220 W); it resets on reboot
+(`pkexec nvidia-smi -pl 198`).
 
-Nothing is training; no worktrees. A worktree run uses the main checkout's environment
-(`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`); a worktree's own `uv sync` does not fit in `/tmp`.
-`a5-c-in-6k`, `a5-c-in-skip-writes-6k` and `a5-c-in-capped-6k` keep no checkpoint; their skip scalars and probe
-outputs are in each run directory.
+Nothing is training; no worktrees. An arm runs from its committed branch in a detached worktree under `/tmp`, on the
+main checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`; a worktree's own
+`uv sync` does not fit in `/tmp`), under `systemd-inhibit --what=sleep:idle`; the worktree is removed after the run.
 
 ## Branches
 
-`main`: a5. `a6/conv-groups`: the grouped conv, to merge (above). Read and kept as records: `arm/conv-groups`, `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped`, `arm/conv-groups-lr`, `arm/conv-lr`
-(the conv kernels' lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records; `git branch --list 'arm/*'`.
+`main`: a6. Read and kept as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the
+grouped conv), `a6/conv-groups` (merged), `arm/conv-groups`, `arm/conv-groups-lr`, `arm/conv-lr` (the conv kernels'
+lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records;
+`git branch --list 'arm/*'`.
 
 ## Code facts that are not obvious from SPEC
 
@@ -77,4 +88,8 @@ outputs are in each run directory.
 - `Config.eval_set` is the held-out rows and must be out of the training stream (asserted at start); `lunara_set` at
   `lunara_resolution` is the out-of-distribution score.
 - `scripts/probe_caption_use.py` needs the GPU (flex attention); `scripts/probe_conv_taps.py` runs on the CPU.
-- Tests: 101 on main at the last collection (`uv run python -m pytest tests/`); the `cuda` ones are skipped with `CUDA_VISIBLE_DEVICES=""`.
+- Scripts load a run through `train.load_run` and a config through `train.load_config`; `score_checkpoint.py`
+  rescores a checkpoint on any set and resolution into `score_NAME_RESOLUTION.jsonl`.
+- The RMS norm on the caption tokens in `DiT.forward` sets the scale of the refiner's residual stream; the first
+  refiner block's own pre-norm is then an identity on it, kept because every refiner block shares the one shape.
+- Tests: 101 on main at the last collection, all passing on the GPU (2026-11-25) (`uv run python -m pytest tests/`); the `cuda` ones are skipped with `CUDA_VISIBLE_DEVICES=""`.
