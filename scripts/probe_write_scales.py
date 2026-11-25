@@ -14,7 +14,6 @@ which needs a demand that persists; and the matrix's norm over its init norm. No
 usage: probe_write_scales.py RUN_DIR STEP STEPS
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
@@ -23,7 +22,7 @@ from torch import nn
 from nanodit.data import Stream
 from nanodit.model import TOKEN_DIM
 from nanodit.optim import build_optimizers
-from train import Config, accumulate_gradients, build_model, compile_blocks, load_checkpoint
+from train import accumulate_gradients, build_model, compile_blocks, load_checkpoint, load_config, checkpoint_dir
 
 
 class RowScaled(nn.Module):
@@ -46,13 +45,12 @@ def corr(a: torch.Tensor, b: torch.Tensor) -> float:
 
 def main(run_dir: str, step: int, steps: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(run / "config.toml")
     device = torch.device("cuda")
     model = build_model(cfg, device, torch.bfloat16)
     stream = Stream(cfg.dataset, cfg.resolution, cfg.micro_batch, device, torch.float32, cfg.seed + 1)
     optimizers = build_optimizers(model, cfg.usui_lr, cfg.beta, cfg.rank_fraction, cfg.fallback_lr)
-    load_checkpoint(model, optimizers, run / "checkpoints" / f"step_{step:07d}")
+    load_checkpoint(model, optimizers, checkpoint_dir(run, step))
     writers = []  # (block, kind, writer name, wrapper)
     for i, block in enumerate(model.blocks):
         for name in ("out", "w_down"):

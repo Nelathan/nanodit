@@ -45,7 +45,7 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 |---|---|
 | Width | 768 |
 | Depth | 24 layers |
-| Layout | A sequence of block types, repeated to the depth: conv, conv, attention, conv, so the 3rd, 7th, … block is attention and the last a conv. A block type names its mixer |
+| Layout | A sequence of mixers, repeated to the depth: conv, conv, attention, conv, so the 3rd, 7th, … block is attention and the last a conv |
 | Mixer | LFM2's gated short conv: one Linear width → 3 × width from the modulated input gives B, C and v; a 3×3 conv over groups of 128 channels on the token grid reads B ⊙ v, each output channel reading its group's channels at each tap; its read, RMS-normed without a gain, times C, goes through an output Linear width → width and the gate into all channels. No branch norm, so a small C makes a small write |
 | Attention | Joint: the image tokens' queries read, in one softmax, the image keys and the caption's keys and values (a Linear 512 → key/value heads, its own k norm, no RoPE; padding masked). GQA: query heads of dim 64 (12 at width 768), a quarter as many key/value heads. Each head's read is RMS-normed without a gain |
 | Sink | A learned null key per key/value head with value 0, met by the query before RoPE: a head with logit b on it writes σ(lse − b) times its normed read, so it can write nothing |

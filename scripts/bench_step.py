@@ -8,21 +8,19 @@ usage: bench_step.py CONFIG.toml ROWS.parquet RESOLUTION MICRO_BATCH
 """
 import sys
 import time
-import tomllib
 
 import torch
 
 from nanodit.data import read_rows
 from nanodit.objective import flow_loss
 from nanodit.optim import build_optimizers
-from train import Config, build_model, compile_blocks
+from train import build_model, compile_blocks, load_config
 
 WARMUP, STEPS = 10, 20
 
 
 def main(config_path: str, rows_path: str, resolution: int, micro_batch: int) -> None:
-    with open(config_path, "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(config_path)
     torch.manual_seed(cfg.seed)
     device = torch.device("cuda")
     model = build_model(cfg, device, torch.bfloat16)

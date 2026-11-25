@@ -4,16 +4,14 @@ uniform against the 5 % critical value, its mean, and the draws in each tenth of
 usage: probe_score_draw.py CONFIG.toml
 """
 import sys
-import tomllib
 
 import torch
 
-from train import Config, score_rows
+from train import score_rows, load_config
 
 
 def main(config: str) -> None:
-    with open(config, "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(config)
     for path, resolution in ((cfg.eval_set, cfg.resolution), (cfg.lunara_set, cfg.lunara_resolution)):
         t = score_rows(path, resolution, cfg.eval_seed)[3].flatten().double().sort().values
         n = len(t)

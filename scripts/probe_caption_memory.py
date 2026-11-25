@@ -7,7 +7,6 @@ usage: probe_caption_memory.py CONFIG.toml MICRO_BATCH L [L ...]
 """
 import sys
 import time
-import tomllib
 
 import torch
 
@@ -15,7 +14,7 @@ from nanodit.data import Stream
 from nanodit.model import Prompt
 from nanodit.objective import flow_loss
 from nanodit.optim import build_optimizers
-from train import Config, build_model, compile_blocks
+from train import build_model, compile_blocks, load_config
 
 WARMUP, STEPS = 10, 5
 
@@ -31,8 +30,7 @@ def with_long_row(prompt: Prompt, length: int) -> Prompt:
 
 
 def main(config_path: str, micro_batch: str, *lengths: str) -> None:
-    with open(config_path, "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(config_path)
     torch.manual_seed(cfg.seed)
     device = torch.device("cuda")
     micro_batch = int(micro_batch)

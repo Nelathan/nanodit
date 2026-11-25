@@ -7,22 +7,17 @@ CPU, fp32: it runs beside a training run.
 usage: probe_conv_taps.py RUN_DIR STEP
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 
-from train import Config, build_model
+from train import load_run
 
 
 @torch.no_grad()
 def main(run_dir: str, step: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
-    model = build_model(cfg, torch.device("cpu"), torch.float32)
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, torch.device("cpu"), torch.float32)
     print(f"{run.name} step {step}: per conv block, kernel, then per ring the share of squared weight (init share)")
     for i, block in enumerate(model.blocks):
         if not block.is_conv:

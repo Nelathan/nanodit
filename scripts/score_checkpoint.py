@@ -1,32 +1,26 @@
-"""Score a finished run's checkpoint on a joined eval set at another resolution: how a position code, trained at 128 px,
-carries to a bigger token grid. Same loss, noise and t rule as the training score; appends to RUN_DIR/score_<res>.jsonl.
-The eval set is the fused shard of `precompute_lunara.py`, which holds both resolutions.
+"""Score a run's checkpoint as training scores it (same loss, noise and t rule, the config's eval seed and micro-batch)
+on one eval set at one resolution, under the code it runs from: the held-out or Lunara set again after the score
+changed, or a set at another resolution, such as Lunara's fused shard (`precompute_lunara.py`) at 128 or 256 px.
+Appends to RUN_DIR/score_NAME_RESOLUTION.jsonl, apart from the scores training writes.
 
-usage: score_checkpoint.py RUN_DIR STEP EVAL_SET RESOLUTION
+usage: score_checkpoint.py RUN_DIR STEP EVAL_SET RESOLUTION NAME
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 
-from train import Config, append_jsonl, build_model, score, score_rows
-
-BATCH = 16
+from train import append_jsonl, score, score_rows, load_run
 
 
-def main(run_dir: str, step: int, eval_set: str, resolution: int) -> None:
+def main(run_dir: str, step: int, eval_set: str, resolution: int, name: str) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
     device = torch.device("cuda")
-    model = build_model(cfg, device, torch.bfloat16)
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
-    scores = score(model, *score_rows(eval_set, resolution, cfg.eval_seed), BATCH, device)
-    append_jsonl(run / f"score_{resolution}.jsonl", dict(step=step) | scores)
-    print(f"{run.name} step {step} at {resolution}: loss {scores['loss']:.4f}", flush=True)
+    cfg, model = load_run(run, step, device, torch.bfloat16)
+    scores = score(model, *score_rows(eval_set, resolution, cfg.eval_seed), cfg.micro_batch, device)
+    append_jsonl(run / f"score_{name}_{resolution}.jsonl", dict(step=step) | scores)
+    print(f"{run.name} step {step}, {name} at {resolution}: loss {scores['loss']:.4f}", flush=True)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4]))
+    main(sys.argv[1], int(sys.argv[2]), sys.argv[3], int(sys.argv[4]), sys.argv[5])

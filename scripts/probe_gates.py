@@ -7,15 +7,13 @@ CPU, fp32: it runs beside a training run.
 usage: probe_gates.py RUN_DIR STEP
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 
-from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, timestep_sinusoid
+from nanodit.model import GATE_ROWS, TOKEN_DIM
 from nanodit.objective import t_uniform
-from train import Config, build_model
+from train import load_run
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
@@ -23,12 +21,9 @@ PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 @torch.no_grad()
 def main(run_dir: str, step: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
-    model = build_model(cfg, torch.device("cpu"), torch.float32)
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, torch.device("cpu"), torch.float32)
     t = t_uniform(PROBE_TS)
-    mod = model.ada(model.time_mlp(timestep_sinusoid(t))).view(len(t), N_MOD, model.width)
+    mod = model.modulation(t)
     shared = mod[:, list(GATE_ROWS)]
     print("shared projection's gates, RMS: " + " / ".join(f"{g.square().mean().sqrt():.3f}" for g in shared.unbind(1)))
     print(f"{run.name} step {step}: per block, mixer-branch gate then MLP-branch gate, as RMS / max |g| / share |g| > 1")

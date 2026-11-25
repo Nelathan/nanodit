@@ -2,9 +2,9 @@ import pytest
 import torch
 
 from nanodit.data import pad_sequences
-from nanodit.model import BlockType, DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
+from nanodit.model import DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
 
-PAIR = (BlockType("conv"), BlockType("attn"))  # the smallest layout with every kind of matrix
+PAIR = ("conv", "attn")  # the smallest layout with every kind of matrix
 needs_cuda = pytest.mark.cuda
 
 

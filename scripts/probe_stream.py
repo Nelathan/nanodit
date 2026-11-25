@@ -7,7 +7,6 @@ training run.
 usage: probe_stream.py RUN_DIR STEP ROWS
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
@@ -16,7 +15,7 @@ from safetensors.torch import load_file
 from nanodit.data import read_rows
 from nanodit.model import TOKEN_DIM, patchify
 from nanodit.objective import noisy, t_uniform
-from train import Config, build_model
+from train import build_model, load_config, checkpoint_dir
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
@@ -28,12 +27,11 @@ def rms(x: torch.Tensor) -> float:
 @torch.no_grad()
 def main(run_dir: str, step: int, rows: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(run / "config.toml")
     torch.manual_seed(cfg.seed)
     model = build_model(cfg, torch.device("cpu"), torch.float32).requires_grad_(False)
     if step:
-        model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+        model.load_state_dict(load_file(checkpoint_dir(run, step) / "model.safetensors"))
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)
     noise = torch.randn(x.shape, generator=torch.Generator().manual_seed(cfg.eval_seed))[:rows]  # the score's draw over the whole set
     x, prompt = x[:rows].float(), prompt.rows(0, rows).to(torch.device("cpu"), torch.float32)

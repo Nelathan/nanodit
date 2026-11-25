@@ -26,14 +26,8 @@ REFINER_DEPTH = 2  # caption refiner blocks over the token states
 ROPE_FRACTION = 0.25  # of each axis' frequencies rotate: the fast ones; the slow ones barely turn on the grid and carry no position
 
 
-class BlockType(NamedTuple):
-    """One block's settings. A layout is a sequence of them, repeated to the depth (SPEC §3)."""
-
-    mixer: str  # "conv" or "attn"
-
-
 MIXERS = ("conv", "attn")
-LAYOUT = (BlockType("conv"), BlockType("conv"), BlockType("attn"), BlockType("conv"))
+LAYOUT = ("conv", "conv", "attn", "conv")  # each block's mixer, repeated to the depth (SPEC §3)
 # flex_attention's default 128-row tiles are about 6x slower than SDPA at 64 + L keys (one 128 px image and its
 # caption); 64 x 32 tiles bring it level with SDPA's self then cross attention there. CUDA only.
 FLEX_TILES = dict(BLOCK_M=64, BLOCK_N=32)
@@ -119,13 +113,13 @@ class Block(nn.Module):
     grouped-query joint attention: the image tokens' queries read the image keys (RoPE) and the caption's keys (no RoPE) in one softmax, beside a
     learned null key per KV head through which a head can write nothing."""
 
-    def __init__(self, width: int, kind: BlockType):
+    def __init__(self, width: int, mixer: str):
         super().__init__()
-        assert kind.mixer in MIXERS, kind
+        assert mixer in MIXERS, mixer
         self.width, self.heads, hidden = width, width // HEAD_DIM, MLP_RATIO * width
         self.kv_heads = max(1, self.heads // KV_RATIO)
         assert self.heads % self.kv_heads == 0
-        self.is_conv = kind.mixer == "conv"
+        self.is_conv = mixer == "conv"
         self.table = nn.Parameter(torch.zeros(N_MOD, width))
         if self.is_conv:
             self.conv = nn.Conv2d(width, width, 3, padding=1, groups=width // CONV_GROUP, bias=False)
@@ -234,20 +228,20 @@ class CaptionRefinerBlock(nn.Module):
 
 
 class DiT(nn.Module):
-    def __init__(self, null_tokens: Tensor, depth: int, width: int, layout: tuple[BlockType, ...] = LAYOUT):
+    def __init__(self, null_tokens: Tensor, depth: int, width: int, layout: tuple[str, ...] = LAYOUT):
         """`layout` repeats to `depth` blocks, the last repeat cut short when it does not divide the depth. The caption
         refiner runs over the token states before any block reads them."""
         super().__init__()
         assert null_tokens.shape == (NULL_TOKENS, SEQ_DIM), null_tokens.shape
-        assert layout, "a layout needs at least one block type"
-        kinds = [layout[i % len(layout)] for i in range(depth)]
-        assert any(kind.mixer == "attn" for kind in kinds), "the caption reaches the network only through attention"
+        assert layout, "a layout needs at least one block"
+        mixers = [layout[i % len(layout)] for i in range(depth)]
+        assert "attn" in mixers, "the caption reaches the network only through attention"
         self.width = width
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
         self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
-        self.blocks = nn.ModuleList(Block(width, kind) for kind in kinds)
+        self.blocks = nn.ModuleList(Block(width, mixer) for mixer in mixers)
         # long skips: the stream after block i is added before block depth - 1 - i, by two scalars: [slice, meta]
         self.skips = nn.ParameterList(nn.Parameter(torch.zeros(2)) for _ in range(depth // 2))
         self.refiner = nn.ModuleList(CaptionRefinerBlock() for _ in range(REFINER_DEPTH))
@@ -270,6 +264,11 @@ class DiT(nn.Module):
         mask = (torch.arange(length, device=tokens.device) < NULL_TOKENS).expand(batch, -1)
         return Prompt(tokens, mask)
 
+    def modulation(self, t: Tensor) -> Tensor:
+        """The adaLN rows shared by every block at t, [B, N_MOD, width]; each block adds its table."""
+        c = self.time_mlp(timestep_sinusoid(t).to(self.patch_embed.weight.dtype))
+        return self.ada(c).view(-1, N_MOD, self.width)
+
     def forward(self, x: Tensor, t: Tensor, prompt: Prompt) -> Tensor:
         """x [B, 2, H, W] latent at noise level t [B] -> F [B, 2, H, W].
         The network runs in the parameters' dtype (bf16 in training); x and the prompt are cast on the way in
@@ -281,11 +280,10 @@ class DiT(nn.Module):
         prompt = Prompt(torch.where(empty[..., None], null.tokens, prompt.tokens), torch.where(empty, null.mask, prompt.mask))
         dtype = self.patch_embed.weight.dtype
         tokens, h, w = patchify(x.to(dtype))
-        c = self.time_mlp(timestep_sinusoid(t).to(dtype))
         text_tokens = F.rms_norm(prompt.tokens, (SEQ_DIM,)).to(dtype)
         for block in self.refiner:
             text_tokens = block(text_tokens, prompt.mask)
-        mod = self.ada(c).view(-1, N_MOD, self.width)
+        mod = self.modulation(t)
         rope = rope_angles(h, w, x.device)
 
         # the slice starts at the best linear prediction c(t)·x_t; the meta channels embed x_t itself

@@ -3,7 +3,6 @@ import importlib.util
 import json
 import math
 import shutil
-import tomllib
 from pathlib import Path
 
 import pyarrow as pa
@@ -16,7 +15,7 @@ from conftest import PAIR, needs_cuda, open_gates
 from test_data import bf16_bytes, shuffle_module, write_shard
 from nanodit import data
 from nanodit.data import pad_sequences
-from nanodit.model import DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
+from nanodit.model import MIXERS, DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
 from nanodit.objective import flow_loss as real_flow_loss
 from nanodit.objective import band_energy, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
@@ -58,7 +57,6 @@ null_embedding = "{tmp_path / 'null.safetensors'}"
 depth = 2
 width = 512
 layout = ["conv", "attn"]
-block_types = {{ conv = {{ mixer = "conv" }}, attn = {{ mixer = "attn" }} }}
 batch = {batch}
 micro_batch = {micro_batch}
 steps = {steps}
@@ -486,6 +484,5 @@ def test_every_shipped_config_loads_into_config(train):
     configs = sorted((ROOT / "configs").glob("*.toml"))
     assert configs
     for path in configs:
-        with open(path, "rb") as f:
-            cfg = train.Config(**tomllib.load(f))
-        assert set(cfg.layout) <= set(cfg.block_types)
+        cfg = train.load_config(path)
+        assert set(cfg.layout) <= set(MIXERS)

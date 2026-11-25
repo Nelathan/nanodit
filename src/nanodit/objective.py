@@ -8,8 +8,6 @@ from torch import Tensor
 from .model import Prompt
 
 PROMPT_DROPOUT = 0.1
-DECODER_GAIN_EXPONENT = 1.52  # the decoder's gain on a latent error falls as f^-1.52 (log 2026-11-22-decoder-gain-power-law)
-GAIN_FLOOR = 1 / 64  # cycles per latent pixel; below it the gain is held
 
 
 def sample_t(batch: int, shift: float, device: torch.device | None = None) -> Tensor:
@@ -47,15 +45,6 @@ def band_energy(e: Tensor) -> Tensor:
     radius = (fy[:, None].square() + fx[None, :].square()).sqrt()
     band = torch.bucketize(radius, torch.tensor(BAND_EDGES, device=e.device))  # edges[i - 1] < radius <= edges[i]
     return torch.stack([spectrum[:, band == i].sum(-1) for i in range(len(BAND_NAMES))], -1)
-
-
-def spectral_weight(h: int, w: int, alpha: float, device: torch.device | None = None) -> Tensor:
-    """w(f)² [h, w] on the fft2 grid: the decoder's gain to the power alpha, max(f, GAIN_FLOOR)^(-alpha·β), with
-    mean 1 over the grid, so a white error keeps its loss. alpha 0 is the plain MSE, 1 about the image's MSE."""
-    fy, fx = torch.fft.fftfreq(h, device=device), torch.fft.fftfreq(w, device=device)
-    radius = (fy[:, None].square() + fx[None, :].square()).sqrt().clamp(min=GAIN_FLOOR)
-    weight = radius.pow(-alpha * DECODER_GAIN_EXPONENT)
-    return weight / weight.mean()
 
 
 def per_sample_loss(out: Tensor, x: Tensor, eps: Tensor, x_t: Tensor) -> Tensor:

@@ -11,7 +11,6 @@ conditional one, without prompt dropout, so the value is the sharpness of this b
 """
 import json
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
@@ -19,7 +18,7 @@ from safetensors.torch import load_file
 
 from nanodit.data import read_rows
 from nanodit.objective import noisy, per_sample_loss, sample_t
-from train import Config, build_model
+from train import build_model, load_config
 
 ROWS = 128
 CHUNK = 16  # rows per forward/backward
@@ -85,8 +84,7 @@ def top_eigenvalue(model, batch):
 
 
 if __name__ == "__main__":
-    with open(sys.argv[1], "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(sys.argv[1])
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     model = build_model(cfg, device, torch.float32)
     batch = fixed_batch(cfg, device)

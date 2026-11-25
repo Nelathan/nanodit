@@ -5,7 +5,6 @@ usage: probe_step.py CONFIG.toml
 """
 import sys
 import time
-import tomllib
 
 import torch
 from torch.profiler import ProfilerActivity, profile
@@ -13,14 +12,13 @@ from torch.profiler import ProfilerActivity, profile
 from nanodit.data import Stream
 from nanodit.objective import flow_loss
 from nanodit.optim import build_optimizers
-from train import Config, accumulate_gradients, build_model, compile_blocks
+from train import accumulate_gradients, build_model, compile_blocks, load_config
 
 WARMUP, STEPS, PROFILED = 40, 30, 3
 
 
 def main(config_path: str) -> None:
-    with open(config_path, "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(config_path)
     torch.manual_seed(cfg.seed)
     device = torch.device("cuda")
     model = build_model(cfg, device, torch.bfloat16)

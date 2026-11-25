@@ -20,7 +20,7 @@ from safetensors.torch import load_file, save_file
 from usuitrack.polar import unit_polar
 
 from nanodit.data import Stream, pad_sequences, read_rows
-from nanodit.model import BlockType, DiT, Prompt
+from nanodit.model import DiT, Prompt
 from nanodit.objective import BAND_NAMES, band_energy, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
 from nanodit.sampler import euler_sample
@@ -40,8 +40,7 @@ class Config:
     null_embedding: str
     depth: int
     width: int  # the residual stream; heads of HEAD_DIM, the MLP hidden MLP_RATIO times it
-    layout: list[str]  # block type names, repeated to the depth (SPEC §3)
-    block_types: dict[str, dict]  # name -> the fields of a model.BlockType
+    layout: list[str]  # each block's mixer, "conv" or "attn", repeated to the depth (SPEC §3)
     batch: int
     micro_batch: int  # batch is built by accumulating batch / micro_batch of these
     steps: int  # steps this run takes, after init_from's
@@ -67,11 +66,23 @@ class Config:
     anneal_to: float | None = None  # an anneal run (SPEC §6), from a checkpoint with warmup = 0: Usui's lr falls by a cosine over `steps` to this value
 
 
+def load_config(path: str | Path) -> Config:
+    with open(path, "rb") as f:
+        return Config(**tomllib.load(f))
+
+
 def build_model(cfg: Config, device: torch.device, dtype: torch.dtype) -> DiT:
     """The config's DiT at its init, the null prompt from the precomputed empty caption."""
     null = load_file(cfg.null_embedding)
-    layout = tuple(BlockType(**cfg.block_types[name]) for name in cfg.layout)
-    return DiT(null["null_tokens"], cfg.depth, cfg.width, layout).to(device, dtype)
+    return DiT(null["null_tokens"], cfg.depth, cfg.width, tuple(cfg.layout)).to(device, dtype)
+
+
+def load_run(run: Path, step: int, device: torch.device, dtype: torch.dtype) -> tuple[Config, DiT]:
+    """A run directory's config and its model at the checkpoint of `step`."""
+    cfg = load_config(run / "config.toml")
+    model = build_model(cfg, device, dtype)
+    model.load_state_dict(load_file(checkpoint_dir(run, step) / "model.safetensors"))
+    return cfg, model
 
 
 def compile_blocks(model: DiT) -> None:
@@ -238,8 +249,12 @@ def wandb_weights(weights: dict) -> dict:
             | {f"step_norm/{role}": sum(v) / len(v) for role, v in weights["step_norm"].items()})
 
 
+def checkpoint_dir(run_dir: Path, step: int) -> Path:
+    return run_dir / "checkpoints" / f"step_{step:07d}"
+
+
 def save_checkpoint(model, optimizers, step: int, run_dir: Path) -> None:
-    path = run_dir / "checkpoints" / f"step_{step:07d}"
+    path = checkpoint_dir(run_dir, step)
     path.mkdir(parents=True)
     save_file(model.state_dict(), path / "model.safetensors")
     torch.save([o.state_dict() for o in optimizers], path / "optimizer.pt")
@@ -301,8 +316,7 @@ def accumulate_gradients(model, stream: Stream, micro_batches: int, shift: float
 
 
 def main(config_path: str) -> None:
-    with open(config_path, "rb") as f:
-        cfg = Config(**tomllib.load(f))
+    cfg = load_config(config_path)
     torch.manual_seed(cfg.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     run_dir = Path(cfg.runs_dir) / cfg.name

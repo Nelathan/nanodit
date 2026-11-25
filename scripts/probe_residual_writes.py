@@ -18,19 +18,17 @@ usage: probe_residual_writes.py RUN_DIR STEP OUT_DIR [ROWS]
 """
 import json
 import sys
-import tomllib
 from pathlib import Path
 
 import numpy as np
 import torch
 from PIL import Image
-from safetensors.torch import load_file
 
 from nanodit.data import read_rows
 from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, Prompt, linear_skip, unpatchify
 from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_uniform, target
 from nanodit.sampler import euler_sample
-from train import Config, build_model, embed_prompts, load_decoder
+from train import Config, embed_prompts, load_decoder, load_run
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
@@ -166,11 +164,9 @@ def save_strips(decoder, x0: list, t: float, step: int, out_dir: Path) -> None:
 def main(run_dir: str, step: int, out_dir: str, rows: int = 256) -> None:
     run, out = Path(run_dir), Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
     device = torch.device("cuda")
-    model = build_model(cfg, device, torch.bfloat16).eval()
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, device, torch.bfloat16)
+    model.eval()
     capture = WriteCapture(model)
 
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)

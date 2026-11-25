@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import CONV_GROUP, BlockType, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
+from nanodit.model import CONV_GROUP, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -186,7 +186,7 @@ def build(**kw):
     return DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=4, width=512, **kw)
 
 
-CONV, ATTN = BlockType("conv"), BlockType("attn")
+CONV, ATTN = "conv", "attn"
 
 
 @pytest.mark.parametrize("layout, convs", [((ATTN,), [0] * 4), ((CONV, ATTN), [1, 0, 1, 0]), ((CONV, CONV, ATTN), [1, 1, 0, 1]), ((CONV, ATTN, CONV), [1, 0, 1, 1])])

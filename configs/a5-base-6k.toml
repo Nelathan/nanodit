@@ -7,7 +7,6 @@ null_embedding = "/mnt/mars/ai/tiny-dit/precomputed/null_embedding.safetensors"
 depth = 24
 width = 768
 layout = ["conv", "conv", "attn", "conv"]
-block_types = { conv = { mixer = "conv" }, attn = { mixer = "attn" } }
 batch = 256
 micro_batch = 64
 steps = 6000

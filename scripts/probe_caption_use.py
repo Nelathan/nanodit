@@ -24,18 +24,16 @@ usage: probe_caption_use.py RUN_DIR STEP OUT_JSON [ROWS, default 256]
 import json
 from collections import defaultdict
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
 import torch.nn.functional as F
-from safetensors.torch import load_file
 
 import nanodit.model as nanodit_model
 from nanodit.data import read_rows
 from nanodit.model import GATE_ROWS, HEAD_DIM, N_MOD, TOKEN_DIM, patchify
 from nanodit.objective import noisy, per_sample_loss, t_uniform
-from train import Config, build_model
+from train import load_run
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
@@ -132,11 +130,9 @@ def row_rms(write):
 @torch.no_grad()
 def main(run_dir: str, step: int, out_json: str, rows: int = 256) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
     device = torch.device("cuda")
-    model = build_model(cfg, device, torch.bfloat16).eval()
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, device, torch.bfloat16)
+    model.eval()
     capture = Capture(model)
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)
     noise = torch.randn(x.shape, generator=torch.Generator().manual_seed(cfg.eval_seed))

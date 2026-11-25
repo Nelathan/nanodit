@@ -7,15 +7,13 @@ CPU, fp32: it runs beside a training run.
 usage: probe_linear_skip.py RUN_DIR STEP ROWS
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 
 from nanodit.data import read_rows
 from nanodit.objective import noisy, t_uniform, target
-from train import Config, build_model
+from train import load_run
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
 
@@ -27,10 +25,8 @@ def slope(y: torch.Tensor, x: torch.Tensor) -> float:
 @torch.no_grad()
 def main(run_dir: str, step: int, rows: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
-    model = build_model(cfg, torch.device("cpu"), torch.float32).requires_grad_(False)
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, torch.device("cpu"), torch.float32)
+    model.requires_grad_(False)
     x, prompt = read_rows(cfg.eval_set, cfg.resolution)
     noise = torch.randn(x.shape, generator=torch.Generator().manual_seed(cfg.eval_seed))[:rows]  # the score's draw over the whole set
     x, prompt = x[:rows].float(), prompt.rows(0, rows).to(torch.device("cpu"), torch.float32)

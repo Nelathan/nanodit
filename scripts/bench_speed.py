@@ -8,11 +8,11 @@ import time
 import torch
 
 from nanodit.data import pad_sequences
-from nanodit.model import NULL_TOKENS, SEQ_DIM, BlockType, DiT, Prompt
+from nanodit.model import NULL_TOKENS, SEQ_DIM, DiT, Prompt
 
 TOKENS_PER_BATCH = 4096  # 64 images at 128 px
 RESOLUTIONS = (128, 256, 512, 1024)
-CONV, ATTN = BlockType("conv"), BlockType("attn")
+CONV, ATTN = "conv", "attn"
 ARMS = {  # name: DiT keywords
     "attn": dict(layout=(ATTN,)),
     "conv2": dict(layout=(CONV, ATTN)),

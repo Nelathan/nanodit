@@ -5,7 +5,7 @@ import torch
 from conftest import needs_cuda, open_gates
 
 from nanodit.model import Prompt
-from nanodit.objective import PROMPT_DROPOUT, band_energy, drop_prompts, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, sample_t, spectral_weight, target
+from nanodit.objective import PROMPT_DROPOUT, band_energy, drop_prompts, explained_variance, explained_variance_by_t_bucket, flow_loss, loss_by_t_bucket, noisy, per_sample_loss, sample_t, target
 
 
 def test_loss_equals_velocity_error():
@@ -51,16 +51,6 @@ def test_the_loss_is_the_mean_square_error_against_the_target():
     error = torch.randn(3, 2, 64, 64)
     out = target(x, eps, x_t) + error
     assert torch.allclose(per_sample_loss(out, x, eps, x_t), error.square().flatten(1).mean(1), rtol=1e-5)
-
-
-def test_the_decoder_weight_has_mean_one_and_charges_a_layout_wave_more_than_a_detail_wave():
-    """At alpha 1 a wave of period 32 latent pixels weighs more than one of period 4 by about (32 / 4)^β."""
-    rows = torch.arange(64.0)[:, None].expand(64, 64)
-    weight = spectral_weight(64, 64, 1.0)
-    cost = [(torch.fft.fft2(torch.cos(2 * torch.pi * rows / period), norm="ortho").abs().square() * weight).mean().item()
-            for period in (32, 4)]
-    assert cost[0] / cost[1] == pytest.approx(8**1.52, rel=1e-3)
-    assert spectral_weight(64, 64, 0.0).eq(1).all() and weight.mean().item() == pytest.approx(1)
 
 
 def test_bucketed_loss():

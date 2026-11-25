@@ -8,15 +8,13 @@ of M; then how much of the block part A one scalar per block and part carries, a
 usage: probe_modulation_parts.py RUN_DIR STEP
 """
 import sys
-import tomllib
 from pathlib import Path
 
 import torch
-from safetensors.torch import load_file
 
-from nanodit.model import N_MOD, TOKEN_DIM, timestep_sinusoid
+from nanodit.model import TOKEN_DIM
 from nanodit.objective import t_uniform
-from train import Config, build_model
+from train import load_run
 
 ROW_NAMES = ("mixer read scale", "mixer gate", "MLP read scale", "MLP gate")
 
@@ -24,12 +22,9 @@ ROW_NAMES = ("mixer read scale", "mixer gate", "MLP read scale", "MLP gate")
 @torch.no_grad()
 def main(run_dir: str, step: int) -> None:
     run = Path(run_dir)
-    with open(run / "config.toml", "rb") as f:
-        cfg = Config(**tomllib.load(f))
-    model = build_model(cfg, torch.device("cpu"), torch.float32)
-    model.load_state_dict(load_file(run / "checkpoints" / f"step_{step:07d}" / "model.safetensors"))
+    cfg, model = load_run(run, step, torch.device("cpu"), torch.float32)
     t = t_uniform(20)
-    mod = model.ada(model.time_mlp(timestep_sinusoid(t))).view(len(t), N_MOD, model.width)
+    mod = model.modulation(t)
     tables = torch.stack([block.table for block in model.blocks])  # [block, N_MOD, width]
     print(f"{run.name} step {step}: per row and part, the share of mean M² in the constant μ / the block part A / the t "
           "part B; of A, the share one scalar per block carries / its first singular pair carries; RMS of M")
