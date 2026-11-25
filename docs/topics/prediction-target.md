@@ -247,6 +247,33 @@ input that it can set by t.
 t on both sets, the learned `g_i(t)`, and `scripts/probe_slice_read.py`. If the arms fail or are ambiguous, the
 reading goes back to this derivation before any further arm.
 
+**Read** (a6, 6000 steps, against `a6-base-6k`):
+- **The read-out alone** (log 2026-11-25-c-in-readout): ahead by 0.0005 to 0.0017 at every score, in t 0–0.1 and
+  t 0.4–0.6, the latter where the step on F is 1.4 times the reference's; behind in t 0.9–1 at every score, as the
+  c_in starts on a5 were. No block writes z in the first half; the input's gain over the trunk is set mostly by the
+  skip scalars and does not depend on t.
+- **With the input gains** (log 2026-11-25-c-in-input-gains): ahead at every score, by 0.0017 to 0.0037, and by 0.0009
+  to 0.0024 against the read-out alone at the same step scale; the gain sits in t 0.3–0.8 and the top-bin deficit is
+  gone. The learned gains take the input off the canvas at high t and add it at low t: their sum runs from +2.78 at
+  t 0.05 to −0.94 at t 0.95, monotone, the direction the hypothesis gives.
+
+**What the gains converge to.** The best linear estimate of the clean latent from x_t, for unit-variance latents, is
+`k(t)·x_t` with `k(t) = (1 − t)/((1 − t)² + t²) = c_in(t)²·(1 − t)`: the image at unit size at low t, the noise
+share `t(1 − t)/D` at most 0.5 and falling to zero at t 1. The canvas the gains arm builds entering blocks 6–11 is
+within 0.90 to 1.15 times `k(t)` for t ≤ 0.75, and above it at the top (1.35 to 1.51 times at t 0.85, about 4 times
+at t 0.95, where `k` is 0.061); entering block 22 it is within 0.69 to 1.16 times `k(t)` for t ≥ 0.55, and 1.5
+to 3.7 times at t ≤ 0.45 (log 2026-11-25-c-in-input-gains, canvas table; `k` here with the latents' mean square 1.108,
+log 2026-11-24-c-in;
+the arm below uses the unit-variance `k`, 0.055 at t 0.95).
+The reference's start is `c(t)·x_t = 2(1 − t)·k(t)·x_t`: twice the estimate at low t, a tenth of it at t 0.95.
+
+*Hypothesis*: the canvas wants the linear clean estimate, and the 30 learned scalars mostly rebuild that one
+function. The arm (`arm/c-in-wiener`, training): the slice starts at `k(t)·x_t`, `F = c(t)·x_t + c_in(t)·(slice −
+k(t)·x_t)`, no gains, no new
+parameters. Against the gains arm it shows whether the fixed function carries their gain; against the read-out arm
+the start alone at the same step scale. The second half's extra image at low t, which the fixed start does not
+give, is the part it can lose.
+
 ## K2. An anisotropic target (AnisoFlow)
 
 Source: Zirvi, Chen et al., "Learning Anisotropic Prediction Targets for Flow Models", https://hanshengchen.com/anisoflow/.

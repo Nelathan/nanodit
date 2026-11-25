@@ -20,23 +20,26 @@ the slice starting at c(t)·x_t (the linear skip), logit-normal t (σ 1, shift 1
 
 The grouped conv, the read without the meta norm and the adaLN without bias came in together, and no earlier
 checkpoint loads (the ada bias is gone). `a6-base-6k` (`configs/a6-base-6k.toml`, from `d9aa9a0`) is the reference
-for 24-block arms, training since 2026-11-25, about 462 img/s against the a5 reference's 493.
+for 24-block arms: against the a5 reference `a5-skip-scalars-6k` at 6000 steps −0.0001 on held-out and +0.0008 on
+Lunara (`score.jsonl`, `score_lunara.jsonl` in both run directories), 469.6 img/s against 493.4 (median `imgs_per_s`
+from step 500).
 
 ## The topic: the slice's start and the input's gain on it by t
 
-The derivation is in `topics/prediction-target.md` (K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit
-scale at every t; every start tried fixes one gain of the input on the canvas for all t, and low t wants the image
-kept, high t the noise off it. The arms, queued after the reference:
-1. `arm/c-in-readout` `a9d4d29`, `a6-c-in-readout-6k`: the slice starting at `z = c_in(t)·x_t`,
-   `F = c(t)·x_t + c_in(t)·(slice − z)`.
-2. `arm/c-in-input-gains` `e836da3`, `a6-c-in-input-gains-6k`, on 1: z added into the slice before each of the 6
-   attention blocks with a gain `g_i(t)` from zero, a degree-4 Bernstein polynomial in t (6 × 5 fallback scalars);
-   the read-out takes the total gain's z back out, so the gains reach F only through the blocks and the mirrored
-   skips, which copy early slices with their z. `scripts/probe_input_gains.py` on the branch reads g_i(t).
-Both scale the step on F by c_in(t) against main (up to 1.41 at t 0.5); `probe_residual_writes.py` takes F as the
-slice and does not apply on them.
-The number of arms follows the reads. Read each on loss by t on both sets, the learned `g_i(t)`, and
-`scripts/probe_slice_read.py`. If an arm fails or is ambiguous, go back to the derivation before the next arm.
+The derivation and the reads are in `topics/prediction-target.md` (K3 section): the target is `c(t)·x_t +
+c_in(t)·w`, w of unit scale at every t; every fixed start gives one gain of the input on the canvas for all t. Read
+so far, against `a6-base-6k`:
+- `arm/c-in-readout` `a9d4d29`, `a6-c-in-readout-6k`: the slice starts at `z = c_in(t)·x_t`,
+  `F = c(t)·x_t + c_in(t)·(slice − z)`. Slightly ahead, behind at the top of t (log 2026-11-25-c-in-readout).
+- `arm/c-in-input-gains` `e836da3`, `a6-c-in-input-gains-6k`: on it, z added before each attention block with a
+  learned degree-4 Bernstein gain `g_i(t)` (6 × 5 fallback scalars). Ahead at every score; the gains take the input
+  off the canvas at high t and add it at low t (log 2026-11-25-c-in-input-gains). `scripts/probe_input_gains.py`
+  lives on that branch.
+Training: `arm/c-in-wiener` `6a983be`, `a6-c-in-wiener-6k`, from `/tmp/wt-a6-wiener`: the slice starts at
+`k(t)·x_t`, `k = (1−t)/((1−t)²+t²)`, the linear clean estimate (topic, K3 read); same read-out, no gains.
+Read it against both arms; if it is ambiguous, go back to the derivation before the next arm. Both read-out arms scale
+the step on F by c_in(t) against main (up to 1.41 at t 0.5);
+`probe_residual_writes.py` takes F as the slice and does not apply on them.
 Each arm's final checkpoint is kept until the topic closes, on the maintainer's word (intermediate ones may go). The
 c_in, skip-writes and capped arms' were deleted while it was open; their probe outputs and skip scalars stay in their
 run directories.
@@ -66,22 +69,25 @@ solved yet.
 
 ## Runs and checkpoints
 
-Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints, none of which loads
-on main (they have the ada bias; `a5-1ep`'s skips also the old per-channel shape), so a probe runs them from the
-commit they trained on: `a5-1ep` (all, on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
+Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs and `config.toml`. Kept checkpoints:
+`a6-base-6k`, `a6-c-in-readout-6k`, `a6-c-in-input-gains-6k` and, when it finishes, `a6-c-in-wiener-6k` (step 6000,
+until the topic closes; each arm loads from its branch). Older ones, none of which loads on main (they have the ada bias;
+`a5-1ep`'s skips also the old per-channel shape), so a probe runs them from the commit they trained on: `a5-1ep` (all,
+on the maintainer's word), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep`
 (32173) and its anneal (38173), and the 8-block references `a5-d8-base-6k`, `a5-d8-group128-6k`,
 `a5-d8-a7a5-3333-6k` (step 6000). The power limit is 198 W (default 220 W); it resets on reboot
 (`pkexec nvidia-smi -pl 198`).
 
-Training: `a6-base-6k`, then `/tmp/nanodit-queue.sh` runs the two arms in turn, from the worktrees
-`/tmp/wt-a6-base`, `/tmp/wt-a6-readout`, `/tmp/wt-a6-gains` (remove each after its run). An arm runs from its committed branch in a detached worktree under `/tmp`, on the
-main checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts .venv/bin/python`; a worktree's own
+Training: `a6-c-in-wiener-6k` from `/tmp/wt-a6-wiener` (remove it after the run). An arm runs from its committed
+branch in a worktree under `/tmp`, on the main checkout's environment (`PYTHONPATH=<worktree>/src:<worktree>/scripts
+.venv/bin/python`; a worktree's own
 `uv sync` does not fit in `/tmp`), under `systemd-inhibit --what=sleep:idle`; the worktree is removed after the run.
 
 ## Branches
 
-`main`: a6. Training: `arm/c-in-readout`, `arm/c-in-input-gains` (above). Read and kept as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the
-grouped conv), `a6/conv-groups` (merged), `arm/conv-groups`, `arm/conv-groups-lr`, `arm/conv-lr` (the conv kernels'
+`main`: a6. The topic's arms: `arm/c-in-readout`, `arm/c-in-input-gains`, `arm/c-in-wiener` (above). Read and kept
+as records: `arm/c-in`, `arm/c-in-skip-writes`, `arm/c-in-capped` (built on a5, before the grouped conv),
+`a6/conv-groups` (merged), `arm/conv-groups`, `arm/conv-groups-lr`, `arm/conv-lr` (the conv kernels'
 lr as a setting; not wanted, the lr is not the lever), `arm/skip-chain`, `arm/x0-skip`. The older arms are records;
 `git branch --list 'arm/*'`.
 
