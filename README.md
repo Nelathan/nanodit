@@ -29,7 +29,7 @@ Euler, 30 steps; above without guidance (CFG 1), below the same model and noise 
 scenes and main subjects are present and placed, smaller named objects often are not; faces are partly formed,
 lettering is not.*
 
-One model is trained end to end: the trunk architecture **a5** (`docs/SPEC.md`, below), 128 px only. The 256 px stage
+One model is trained end to end: architecture a5, the trunk before the current **a6** (`docs/SPEC.md`, below), 128 px only. The 256 px stage
 is not trained yet.
 
 | | |
@@ -59,7 +59,7 @@ stream carries the latent itself.
   8×8 patches, 128 numbers each (64 tokens at 128 px). The stream is 768 wide: the first 128 channels (the *slice*)
   start at the linear skip `c(t)·x_t` — the best linear prediction of the target from the noisy patch — and the other
   640 (the *meta* channels) are a linear projection of the raw patch, held at unit RMS. Every branch reads the slice
-  raw and the meta channels RMS-normed on their own; after every write, the meta channels are normed back to unit RMS
+  raw and the meta channels as they are held; after every write, the meta channels are normed back to unit RMS
   so they cannot grow with depth, while the slice accumulates raw corrections. Twelve mirrored long skips carry early
   block outputs to their mirror blocks by two learned scalars each (one slice, one meta). The prediction is read
   straight off the first 128 channels after the last block, with no final layer. Every block and skip starts closed
@@ -113,7 +113,7 @@ tests/                behaviour tests for all of the above
 ```bash
 uv sync
 uv run python -m pytest tests/
-uv run python scripts/train.py configs/a5-1ep.toml
+uv run python scripts/train.py configs/a6-1ep.toml
 ```
 
 torch 2.15 comes from the PyTorch cu132 index. UsuiTrack is a git dependency pinned to a

@@ -235,24 +235,20 @@ def conv_block_change(prompt, poke=None):
     return first, seen["stream_out"] - seen["stream_in"]
 
 
-def test_a_branch_reads_the_slice_raw_and_the_meta_channels_at_unit_rms(model):
-    x = torch.randn(1, 4, model.width)
-    scale = torch.zeros(1, model.width)
-    read = model.blocks[0].read(x, scale)
-    assert torch.equal(read[..., :TOKEN_DIM], x[..., :TOKEN_DIM])
-    louder = x.clone()
-    louder[..., TOKEN_DIM:] *= 10
-    torch.testing.assert_close(model.blocks[0].read(louder, scale), read)
-
-
-def test_the_meta_channels_stay_at_unit_rms_after_every_block(model, prompt):
+def test_every_block_reads_the_meta_channels_at_unit_rms_after_writes_and_skips(prompt):
+    """The read takes the stream as it is, so the meta channels must enter every block held, skips included."""
+    torch.manual_seed(0)
+    model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=6, width=512)
     open_gates(model)
-    outs = []
+    for skip in model.skips:
+        skip.data.fill_(3.0)
+    seen = []
     for block in model.blocks:
-        block.register_forward_hook(lambda module, args, out: outs.append(out))
+        block.register_forward_pre_hook(lambda m, args: seen.append(args[0][..., TOKEN_DIM:]))
     model(torch.randn(3, 2, 64, 64), torch.rand(3), prompt)
-    for out in outs:
-        torch.testing.assert_close(out[..., TOKEN_DIM:].square().mean(-1), torch.ones(out.shape[:2]), rtol=0, atol=1e-4)
+    assert len(seen) == 6
+    for meta in seen:
+        torch.testing.assert_close(meta.square().mean(-1).sqrt(), torch.ones(meta.shape[:-1]), rtol=1e-3, atol=0)
 
 
 def test_the_long_skips_start_closed_and_once_open_carry_the_early_blocks_forward(model, prompt):

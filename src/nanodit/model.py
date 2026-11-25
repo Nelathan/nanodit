@@ -143,7 +143,9 @@ class Block(nn.Module):
         B, N, _ = x.shape
         scale_a, gate_a, scale_m, gate_m = (mod + self.table).unbind(1)
 
-        y = self.read(x, scale_a)
+        # the branch reads the stream as it is: the slice raw at the prediction's scale, the meta channels held at
+        # unit RMS, so the slice's share of the read is set by the slice alone
+        y = x * (1 + scale_a[:, None])
         if self.is_conv:
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
             read = self.conv((b * v).transpose(1, 2).reshape(B, self.width, h, w)).flatten(2).transpose(1, 2)
@@ -158,7 +160,7 @@ class Block(nn.Module):
             q, k = apply_rope(q_normed, *rope), apply_rope(self.k_norm(k), *rope)
             x = self.write(x, gate_a[:, None] * self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y))))
 
-        y = self.read(x, scale_m)
+        y = x * (1 + scale_m[:, None])
         return self.write(x, gate_m[:, None] * self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y))))
 
     @staticmethod
@@ -166,11 +168,6 @@ class Block(nn.Module):
         """A branch's write: added to the slice; added to the meta channels, which are then normed back to unit RMS,
         so the meta part cannot grow and a write's weight against it is its gate."""
         return torch.cat([x[..., :TOKEN_DIM] + delta[..., :TOKEN_DIM], hold(x[..., TOKEN_DIM:] + delta[..., TOKEN_DIM:])], dim=-1)
-
-    def read(self, x: Tensor, scale: Tensor) -> Tensor:
-        """A branch's read of the stream: the slice raw, at the prediction's scale, the meta channels normed on their
-        own, so the slice's share of the read does not shrink as the meta part grows."""
-        return torch.cat([x[..., :TOKEN_DIM], F.rms_norm(x[..., TOKEN_DIM:], (self.width - TOKEN_DIM,))], dim=-1) * (1 + scale[:, None])
 
     def joint_read(self, q: Tensor, q_normed: Tensor, k: Tensor, v: Tensor, text: Tensor, mask: Tensor) -> Tensor:
         """Each head's read over [image keys, caption keys], RMS-normed per head with no gain and scaled by the share of its mass the null key leaves: softmax with a null key of logit b and value 0 is
@@ -240,7 +237,7 @@ class DiT(nn.Module):
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
         self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
-        self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width))
+        self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width, bias=False))  # the per-block tables are its offset
         self.blocks = nn.ModuleList(Block(width, mixer) for mixer in mixers)
         # long skips: the stream after block i is added before block depth - 1 - i, by two scalars: [slice, meta]
         self.skips = nn.ParameterList(nn.Parameter(torch.zeros(2)) for _ in range(depth // 2))

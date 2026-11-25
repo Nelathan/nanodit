@@ -1,5 +1,5 @@
-# The trunk model at d768x24 on the merged 128 px set, one pass (8,236,215 rows, the set less its excluded rows, at batch 256): the reference for trunk arms, architecture a5 (SPEC §3). Fields: scripts/train.py Config.
-name = "a5-1ep"
+# The trunk at d768x24 for 6000 steps, the reference that 24-block arms compare with. Fields: scripts/train.py Config.
+name = "a6-base-6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"
@@ -9,7 +9,7 @@ width = 768
 layout = ["conv", "conv", "attn", "conv"]
 batch = 256
 micro_batch = 64
-steps = 32173
+steps = 6000
 seed = 41
 usui_lr = 0.002
 beta = 0.95
@@ -18,7 +18,7 @@ fallback_lr = 0.0025
 warmup = 376
 shift = 1.0
 log_every = 50
-checkpoint_every = 4000
+checkpoint_every = 6000
 eval_every = 1000
 eval_prompts = "eval_prompts.txt"
 eval_seed = 1

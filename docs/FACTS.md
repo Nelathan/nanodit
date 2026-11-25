@@ -37,8 +37,8 @@ entry points to where its evidence lives. The measurements that stood here befor
 - The adaLN gates are large on the meta channels and small on the slice; the size is in the per-block tables. The
   branch norms cap a write before its gate, not the gate, and the tables are outside the norm ceiling, so nothing
   bounds the gates. A bound on them is not the identity (logs 2026-11-21-gate-sizes, 2026-11-21-stream-scale).
-- A read normed over all channels lets a growing meta part drown the slice, x_t and the prediction so far; a5's read
-  norms the meta channels apart and leaves the slice raw. A probe of the stream reads slice and meta apart
+- A read normed over all channels lets a growing meta part drown the slice, x_t and the prediction so far; the read
+  takes the stream as held, the slice raw and the meta channels at unit RMS. A probe of the stream reads slice and meta apart
   (`scripts/probe_stream.py`).
 - The gates' size builds up over the pass: a 6000-step arm sees their start, not the regime
   a bound on them is for. Read such an arm on the probes as well as on loss (log
