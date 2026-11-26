@@ -1,0 +1,31 @@
+# Arm A: usuitrack 311635f+stacked-3d, step_rule="fixed" at MLP-matched lr 4.5e-3, absolute norm_bounds=(None, sqrt(fan_out)),
+# zero-init ada.1 & block tables. Conv still on AdamW fallback (isolates fixed rule + bounds + neutral init from conv).
+name = "a6-fixed-bounds-6k"
+runs_dir = "/mnt/mars/ai/tiny-dit/runs"
+resolution = 128
+dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"
+null_embedding = "/mnt/mars/ai/tiny-dit/precomputed/null_embedding.safetensors"
+depth = 24
+width = 768
+layout = ["conv", "conv", "attn", "conv"]
+batch = 256
+micro_batch = 64
+steps = 6000
+seed = 41
+usui_lr = 0.0045
+beta = 0.95
+rank_fraction = 0.1
+fallback_lr = 0.0025
+warmup = 376
+shift = 1.0
+log_every = 50
+checkpoint_every = 6000
+eval_every = 1000
+eval_prompts = "eval_prompts.txt"
+eval_seed = 1
+guidance = 1.0
+sampler_steps = 30
+eval_set = "/run/media/djg/vel-ssd/tiny-dit/heldout_128_fine_flux2.parquet"
+lunara_set = "/run/media/djg/vel-ssd/tiny-dit/lunara_eval_256_seq512.parquet"
+lunara_resolution = 256
+wandb_project = "tiny-dit"

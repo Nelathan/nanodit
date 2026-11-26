@@ -63,14 +63,10 @@ def test_output_is_the_first_channels_of_the_stream(model, prompt):
     assert torch.equal(out, unpatchify(seen["stream"][..., :TOKEN_DIM].float(), 8, 8))
 
 
-def test_gate_rows_start_at_zero_and_scale_rows_do_not(model):
+def test_modulation_starts_at_zero(model):
     assert N_MOD == 4  # scale and gate per branch, no shift
-    weight = model.ada[1].weight.view(N_MOD, 512, 512)
-    table = model.blocks[0].table
-    scale_rows = [r for r in range(N_MOD) if r not in GATE_ROWS]
-    for rows in (weight, table):
-        assert (rows[list(GATE_ROWS)] == 0).all()
-        assert (rows[scale_rows] != 0).any(dim=-1).all()
+    assert (model.ada[1].weight == 0).all()
+    assert all((b.table == 0).all() for b in model.blocks)
 
 
 def test_the_text_enters_at_unit_rms_whatever_its_scale(model, prompt):

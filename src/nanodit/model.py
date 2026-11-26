@@ -16,7 +16,6 @@ SEQ_DIM = 512  # the encoder's token states, before its projection to 768
 NULL_TOKENS = 2  # the empty caption's <bos> and <eos> states, the null prompt's tokens at init
 TIME_DIM = 256
 ROPE_BASE = 10000.0
-ADALN_STD = 0.02  # "small random" scale rows
 N_MOD = 4  # scale and gate for the token mixer (attention or conv), then for the MLP
 GATE_ROWS = (1, 3)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
@@ -248,12 +247,11 @@ class DiT(nn.Module):
     def init_weights(self) -> None:
         for m in self.modules():
             fan_in_normal(m)
-        mod = self.ada[1]
-        mod.weight.view(N_MOD, self.width, self.width)[:] = ADALN_STD * torch.randn(N_MOD, self.width, self.width)
-        mod.weight.view(N_MOD, self.width, self.width)[list(GATE_ROWS)] = 0
-        for table in [b.table for b in self.blocks]:
-            table.normal_(0, ADALN_STD)
-            table[list(GATE_ROWS)] = 0
+        # Neutral identity init: scale = 0, gate = 0 on both the shared projection and every block's table.
+        # Under step_rule="fixed" with absolute norm bounds, ada.1 moves from zero on its first nonzero gradient.
+        self.ada[1].weight.zero_()
+        for block in self.blocks:
+            block.table.zero_()
 
     def null_prompt(self, batch: int, length: int) -> Prompt:
         """The empty caption for `batch` rows, its tokens padded to `length`."""

@@ -1,4 +1,5 @@
 import copy
+import math
 
 import torch
 from conftest import PAIR, needs_cuda, open_gates
@@ -20,9 +21,13 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     assert all(model.get_parameter(n).ndim == 2 for n in usui)
     assert {"null_tokens", "blocks.0.table", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.0.conv.weight", "blocks.1.mlp_norm.weight"} <= adam
     assert {"ada.1.weight", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "patch_embed.weight"} <= usui
-    assert [(g["side"], g["step_rule"], g["frame_init"], g["norm_bounds"]) for g in matrix.param_groups] == [("right", "trust", "random", (None, 1.0))]
-    # SPEC §5/§6: no tracked matrix is zero-initialized, so relative norm bounds have a nonzero init norm on step 1
-    assert all(p.float().norm().item() > 0 for g in matrix.param_groups for p in g["params"])
+    assert all((g["side"], g["step_rule"], g["frame_init"]) == ("right", "fixed", "random") for g in matrix.param_groups)
+    for g in matrix.param_groups:
+        for p in g["params"]:
+            assert g["norm_bounds"] == (None, math.sqrt(p.shape[0]))
+    # Neutral identity init: ada.1 and block tables start at exact zero (moved from zero under fixed step rule)
+    assert model.ada[1].weight.abs().max().item() == 0.0
+    assert all(b.table.abs().max().item() == 0.0 for b in model.blocks)
 
 
 @needs_cuda
@@ -34,15 +39,22 @@ def test_the_first_step_moves_only_what_the_zero_gates_leave_a_gradient():
     tracked = {id(p) for g in optimizers[0].param_groups for p in g["params"]}
     matrices = {n: p.detach().clone() for n, p in model.named_parameters() if id(p) in tracked}
     train_step(model, optimizers, *batch(0))
-    change = {n: ((model.get_parameter(n).float() - before.float()).norm() / before.float().norm()).item() for n, before in matrices.items()}
     # F = c(t)·x_t at init: the loss reaches the shared projection through the gate rows, and nothing else, since the
     # patch embed fills meta channels that no gate lets into F yet; every other tracked matrix sits behind a zero
     # gate: its gradient is exactly zero, so its random frame (or its full space) catches nothing and it does not move
     stepped = {n for n, p in model.named_parameters() if "moment" in optimizers[0].state.get(p, {})}
     assert len(matrices) > 10 and stepped == set(matrices)
-    # on CUDA a matrix with a zero gradient still moves by up to 3e-5 of its norm (measured, the same before the
-    # caption refiner and joint attention; exactly 0 on the CPU): two orders below the shared projection's step
-    assert change["ada.1.weight"] > 5e-4 and all(c < 1e-4 for n, c in change.items() if n != "ada.1.weight")
+    assert model.ada[1].weight.float().norm().item() > 1e-2  # moved from exact zero under step_rule="fixed"
+    assert optimizers[0].state[model.ada[1].weight]["moment"].float().norm().item() > 0
+    # Every other tracked matrix had zero gradient: its moment stays zero, and its direction does not move
+    # (any ~0.1-0.6% norm shift is strictly the absolute ceiling clamping a Gaussian draw slightly above sqrt(fan_out))
+    for n, before in matrices.items():
+        if n == "ada.1.weight":
+            continue
+        p = model.get_parameter(n)
+        assert optimizers[0].state[p]["moment"].abs().max().item() == 0.0, n
+        cos = ((p.float() * before.float()).sum() / (p.float().norm() * before.float().norm())).item()
+        assert cos > 1 - 1e-4, (n, cos)
     # AdamW's first step is lr times the gradient's sign, up to bf16 rounding
     # (only the first 128 channels, the ones F reads, have an upstream gradient yet)
     assert abs(model.blocks[1].table[list(GATE_ROWS), :TOKEN_DIM].float().abs().mean() / fallback_lr - 1) < 0.05
@@ -144,15 +156,16 @@ def test_checkpoint_round_trip_continues_exactly_where_training_left_off():
 
 
 @needs_cuda
-def test_no_tracked_norm_grows_past_its_init_norm():
+def test_no_tracked_norm_grows_past_its_ceiling():
     torch.manual_seed(0)
     model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=2, width=512, layout=PAIR).cuda()
     open_gates(model)
     model.bfloat16()
-    optimizers = build_optimizers(model, 5e-2, 0.95, 0.1, 1e-3)
-    tracked = [p for g in optimizers[0].param_groups for p in g["params"]]
-    start = [p.detach().float().norm().item() for p in tracked]
+    optimizers = build_optimizers(model, 0.1, 0.95, 0.1, 1e-3)
     for seed in range(20):
         train_step(model, optimizers, *batch(seed))
-    # unbounded, these 20 steps grow every tracked norm by 21 to 37 %; bf16 rounds the clipped norm by up to 2e-3
-    assert all(p.detach().float().norm().item() / norm < 1 + 2e-3 for p, norm in zip(tracked, start, strict=True))
+    # unbounded, these 20 steps grow tracked norms well past sqrt(fan_out); bf16 rounds the clipped norm by up to 2e-3
+    for group in optimizers[0].param_groups:
+        ceiling = group["norm_bounds"][1]
+        for p in group["params"]:
+            assert p.detach().float().norm().item() / ceiling < 1 + 2e-3
