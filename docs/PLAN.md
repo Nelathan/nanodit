@@ -269,6 +269,13 @@ Open:
   them at half the width against the conv over groups of 128, read on loss and throughput. State: proposed, no arm.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
+- **Conv group size at 24 blocks under a proper optimizer.** The 8-block group-size sweep (`1, 8, 16, 32, 64, 128`,
+  logs `2026-11-24-conv-groups`, `2026-11-24-conv-groups-128-and-kernels`) trained `conv.weight` under unbounded AdamW
+  at fixed `fallback_lr`, confounding group size with an 11.3× relative-step sweep (`0.75%` to `8.5%` of init std) and
+  norm drift behind `F.rms_norm`; at 24 blocks `a6-base-6k` did not carry the 8-block gain (`−0.0001 / +0.0008` against
+  a5 at `−4.8%` throughput). Settle: re-check `CONV_GROUP` (e.g. depthwise, 32, 128) at 24 blocks once the conv kernel
+  trains on full-rank Usui (or norm-bounded matched-step fallback), read on loss, directional features, and throughput.
+  State: open, waits on the optimizer upgrade.
 
 ### G11. The stream's scale
 
@@ -439,8 +446,11 @@ against a reference on the trunk's current model: the slice starting at `c_in·x
 c_in(t)·(slice − c_in·x_t)`, then on it the input added into the slice before the attention blocks with gains
 `g_i(t)` from zero. Read: loss by t on both sets, the learned `g_i(t)`, `scripts/probe_slice_read.py`. The final
 checkpoint of each arm is kept until this question closes.
-State: active; the read-out, input-gains and clean-estimate arms read, then the 26 curves on the raw start without
-skips (topic, K3; logs 2026-11-25-raw-no-skips, 2026-11-25-raw-input-curves), the distillation waiting on the maintainer.
+State: paused behind the optimizer upgrade and tables replacement (both change channel/read gains; K3 checkpoints kept
+until closed). Read so far: read-out, input-gains, clean-estimate, and the 26 curves on raw start without skips (topic,
+K3; logs 2026-11-25-raw-no-skips, 2026-11-25-raw-input-curves). When resuming: protect t 0.95 (do not harm high t);
+consider separating read-side gain / convex slice blend from the residual accumulator, and check whether conv's un-normed
+`c` in `out(c * rms_norm(read))` (`model.py`) was amplifying the 14.5× low-t canvas.
 
 ---
 
