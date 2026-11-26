@@ -18,13 +18,13 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     usui = {names[id(p)] for g in matrix.param_groups for p in g["params"]}
     adam = {names[id(p)] for g in fallback.param_groups for p in g["params"]}
     assert usui | adam == set(names.values()) and not usui & adam
-    assert all(model.get_parameter(n).ndim == 2 for n in usui)
-    assert {"null_tokens", "blocks.0.table", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.0.conv.weight", "blocks.1.mlp_norm.weight"} <= adam
-    assert {"ada.1.weight", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "patch_embed.weight"} <= usui
+    assert all(model.get_parameter(n).ndim in (2, 3) for n in usui)
+    assert {"null_tokens", "blocks.0.table", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight"} <= adam
+    assert {"ada.1.weight", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "blocks.0.conv_weight", "patch_embed.weight"} <= usui
     assert all((g["side"], g["step_rule"], g["frame_init"]) == ("right", "fixed", "random") for g in matrix.param_groups)
     for g in matrix.param_groups:
         for p in g["params"]:
-            assert g["norm_bounds"] == (None, math.sqrt(p.shape[0]))
+            assert g["norm_bounds"] == (None, math.sqrt(p.shape[-2]))
     # Neutral identity init: ada.1 and block tables start at exact zero (moved from zero under fixed step rule)
     assert model.ada[1].weight.abs().max().item() == 0.0
     assert all(b.table.abs().max().item() == 0.0 for b in model.blocks)
@@ -53,7 +53,8 @@ def test_the_first_step_moves_only_what_the_zero_gates_leave_a_gradient():
             continue
         p = model.get_parameter(n)
         assert optimizers[0].state[p]["moment"].abs().max().item() == 0.0, n
-        cos = ((p.float() * before.float()).sum() / (p.float().norm() * before.float().norm())).item()
+        p_flat, b_flat = p.float().flatten(-2), before.float().flatten(-2)
+        cos = ((p_flat * b_flat).sum(-1) / (p_flat.norm(dim=-1) * b_flat.norm(dim=-1))).min().item()
         assert cos > 1 - 1e-4, (n, cos)
     # AdamW's first step is lr times the gradient's sign, up to bf16 rounding
     # (only the first 128 channels, the ones F reads, have an upstream gradient yet)
@@ -107,9 +108,9 @@ def test_the_production_layout_trains_a_step():
     model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=4, width=512).cuda().bfloat16()
     open_gates(model)
     optimizers = build_optimizers(model, 3e-3, 0.95, 0.1, 1e-3)
-    conv, caption = model.blocks[0].conv.weight.detach().clone(), model.blocks[2].cross_kv.weight.detach().clone()
+    conv, caption = model.blocks[0].conv_weight.detach().clone(), model.blocks[2].cross_kv.weight.detach().clone()
     train_step(model, optimizers, *batch(0))
-    assert not torch.equal(model.blocks[0].conv.weight, conv) and not torch.equal(model.blocks[2].cross_kv.weight, caption)
+    assert not torch.equal(model.blocks[0].conv_weight, conv) and not torch.equal(model.blocks[2].cross_kv.weight, caption)
 
 
 @needs_cuda
@@ -168,4 +169,5 @@ def test_no_tracked_norm_grows_past_its_ceiling():
     for group in optimizers[0].param_groups:
         ceiling = group["norm_bounds"][1]
         for p in group["params"]:
-            assert p.detach().float().norm().item() / ceiling < 1 + 2e-3
+            norms = torch.linalg.vector_norm(p.detach().float(), dim=(-2, -1))
+            assert (norms / ceiling < 1 + 2e-3).all()

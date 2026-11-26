@@ -1,6 +1,6 @@
-# Arm A: usuitrack 311635f+stacked-3d, step_rule="fixed" at MLP-matched lr 4.5e-3, absolute norm_bounds=(None, sqrt(fan_out)),
-# zero-init ada.1 & block tables. Conv still on AdamW fallback (isolates fixed rule + bounds + neutral init from conv).
-name = "a6-fixed-bounds-6k"
+# Arm B: Arm A (step_rule="fixed" at 4.5e-3, sqrt(fan_out) ceilings, zero-init ada.1/tables) + grouped 3x3 conv
+# ([6, 128, 1152]) trained by full-rank UsuiTrack (stacked-3d eb7209a) with per-group ceiling sqrt(128).
+name = "a6-fixed-conv-usui-6k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"

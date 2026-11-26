@@ -121,7 +121,10 @@ class Block(nn.Module):
         self.is_conv = mixer == "conv"
         self.table = nn.Parameter(torch.zeros(N_MOD, width))
         if self.is_conv:
-            self.conv = nn.Conv2d(width, width, 3, padding=1, groups=width // CONV_GROUP, bias=False)
+            assert width % CONV_GROUP == 0
+            # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [128, 1152] map for full-rank UsuiTrack,
+            # zero-copy reshaped to [width, CONV_GROUP, 3, 3] for F.conv2d.
+            self.conv_weight = nn.Parameter(torch.empty(width // CONV_GROUP, CONV_GROUP, CONV_GROUP * 9))
             self.out = nn.Linear(width, width, bias=False)
             self.conv_in = nn.Linear(width, 3 * width, bias=False)  # B, C and v
         else:
@@ -147,7 +150,8 @@ class Block(nn.Module):
         y = x * (1 + scale_a[:, None])
         if self.is_conv:
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
-            read = self.conv((b * v).transpose(1, 2).reshape(B, self.width, h, w)).flatten(2).transpose(1, 2)
+            w_conv = self.conv_weight.view(self.width, CONV_GROUP, 3, 3)
+            read = F.conv2d((b * v).transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
             # The norm sits on the read, not after `out`, so a small C makes a small write: a token can abstain.
             x = self.write(x, gate_a[:, None] * self.out(c * F.rms_norm(read, (self.width,))))
         else:
@@ -189,8 +193,8 @@ def fan_in_normal(m: nn.Module) -> None:
         m.weight.normal_(0, m.in_features**-0.5)
         if m.bias is not None:
             m.bias.zero_()
-    elif isinstance(m, nn.Conv2d):
-        m.weight.normal_(0, (m.in_channels // m.groups * m.kernel_size[0] * m.kernel_size[1]) ** -0.5)
+    elif isinstance(m, Block) and m.is_conv:
+        m.conv_weight.normal_(0, (CONV_GROUP * 9) ** -0.5)
 
 
 class CaptionRefinerBlock(nn.Module):

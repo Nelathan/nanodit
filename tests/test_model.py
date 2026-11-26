@@ -109,7 +109,7 @@ def test_gradient_reaches_every_zero_init_role(model, prompt):
     conv_block, block = model.blocks
     assert block.table[list(GATE_ROWS)].abs().max() > 0
     assert model.ada[1].weight.view(N_MOD, 512, 512)[list(GATE_ROWS)].abs().max() > 0
-    assert block.qkv.weight.grad.abs().max() > 0 and conv_block.conv.weight.grad.abs().max() > 0  # behind the gates, reached once they opened
+    assert block.qkv.weight.grad.abs().max() > 0 and conv_block.conv_weight.grad.abs().max() > 0  # behind the gates, reached once they opened
     assert block.cross_kv.weight.grad.abs().max() > 0
 
 
@@ -308,10 +308,11 @@ def test_a_conv_block_mixes_only_neighbouring_tokens(prompt):
 
 
 def test_a_conv_channel_reads_the_channels_of_its_group_and_no_others():
-    conv = build(layout=PAIR).blocks[0].conv
+    blk = build(layout=PAIR).blocks[0]
     x = torch.zeros(1, 512, 8, 8)
     x[0, CONV_GROUP + 5, 4, 4] = 1  # one channel of the second group
-    moved = conv(x).abs().amax((0, 2, 3)) > 0
+    out = torch.nn.functional.conv2d(x, blk.conv_weight.view(512, CONV_GROUP, 3, 3), padding=1, groups=512 // CONV_GROUP)
+    moved = out.abs().amax((0, 2, 3)) > 0
     expected = torch.zeros(512, dtype=torch.bool)
     expected[CONV_GROUP : 2 * CONV_GROUP] = True
     assert torch.equal(moved, expected)
