@@ -12,13 +12,6 @@ agreed arm.
 
 ## Group A. Usui wiring
 
-### A3. Does Usui need `eigh` at all?
-
-A first frame fitted to a low-rank first gradient is not worth an `eigh`: the trunk draws its frames at random, and
-usuitrack's random range finder fits without one. `eigh` has now been removed from `usuitrack` (`frame.follow` uses
-Newton-Schulz + one Polar Express retraction with no host sync; `frame.tangent_spectra` is gone). State: ready for
-maintainer closure.
-
 ### A4. The polar step over the writers' two geometries
 
 The writers (`out`, `w_down`, `conv.out`) stack rows that write the 128 image channels on rows that
@@ -95,14 +88,10 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
 
 ### C2. Warmup and the fallback lr at the chosen Usui lr
 
-*Decided* (2026-11-16): usui lr 2e-3 under `step_rule="trust"`. At 6000 constant-lr steps at d768x12 on the merged set it ends 0.0113 ahead of
-4e-3 (`log/2026-11-14-reference-6k-lr2e-3.md`); that comparison was unannealed. *Measured* (2026-11-27,
-`log/2026-11-27-usui-fixed-bounds-and-conv.md`): under `step_rule="fixed"` with `√fan_out` ceilings and full-rank Usui
-on the grouped 3×3 conv (`arm/usui-fixed-conv`), `usui_lr = 0.0045, 0.006, 0.009, 0.014` followed by 1500-step cosine
-anneals improve monotonically after cooldown (`1.2294 → 1.2254 → 1.2213 → 1.2193` held-out, `1.2739 → 1.2710 → 1.2683 →
-1.2647` Lunara), even though `0.014` reads worse at constant lr. Open: the warmup length, the fallback lr at the chosen
-fixed Usui lr, and whether a higher constant lr (`0.009–0.014`) holds its lead over a full one-pass (32k-step) run +
-anneal. *Decided* (2026-11-21, for `trust`): the first pass stays at 2e-3 (`log/2026-11-21-lr1e3-one-pass.md`).
+*Decided* (2026-11-27, archive 2026-11-27-usui-fixed-bounds-and-conv): `usui_lr = 0.01` under `step_rule="fixed"`, with
+`5000` constant-lr steps plus a `1000`-step cosine cooldown to `1e-5` as the short-run benchmark (judged on annealed
+loss; `log/2026-11-27-usui-fixed-bounds-and-conv.md`). Open: the warmup length, the fallback lr at `usui_lr = 0.01`,
+and whether `0.01` (or higher) holds its lead over a full one-pass (32k-step) run + anneal.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
@@ -161,16 +150,6 @@ per token (`model.rope_angles`). The slowest turns 1.2 rad across the 8 tokens o
 256 px, so every rotated dim carries position; a lower base would only make them wrap sooner. The question left is the
 share: a quarter against full RoPE, read on Lunara at 256 px and on samples. State: no arm; the samples place and
 compose without a sign of a position fault.
-
-### F2. adaLN scale init scale
-
-SPEC says "small random". Std 0.02 on the shared 768→3072 projection makes the
-blocks' scale rows far from zero at init (log 2026-11-20-measurements-from-facts, init), so
-`1 + scale` starts far from 1, and under old relative norm bounds caps `ada.1` at norm 21.72.
-*Measured* (2026-11-27, `log/2026-11-27-usui-fixed-bounds-and-conv.md`): under `step_rule="fixed"` with absolute
-ceiling `√3072 = 55.43`, zero-initializing both `ada.1.weight` and every block's `table` starts at exact identity
-(`1 + scale = 1, gate = 0`) and trains cleanly from step 1 (`arm/usui-fixed-bounds`, `arm/usui-fixed-conv`). State:
-ready for maintainer closure with the optimizer upgrade.
 
 ### F4. Block layout: mixers, parallel blocks, RoPE and head sharing
 
@@ -242,8 +221,8 @@ model).
 
 ### G8. What the norm ceiling leaves open
 
-Every Usui matrix takes the trust step inside the ball of its init norm (SPEC §6, archive 2026-11-12); this differs
-from the former pin only where a step shrinks a norm.
+Every Usui matrix takes the `fixed` step inside its absolute Frobenius ceiling `√fan_out` (SPEC §6; archives
+2026-11-12-norm-ceiling, 2026-11-27-usui-fixed-bounds-and-conv).
 The sandwich norm was necessary against the loss spikes (2026-11-06); no arm checks it again.
 Open:
 - Whether a learned scalar gain per bounded matrix (direction bounded, gain on the fallback) helps: some scale is free in
@@ -252,13 +231,6 @@ Open:
 - A bound per output row instead of per matrix. The rows of `out` and `w_down` that write the 128 image
   channels have another role than those writing meta, and share one bound with them now (the thread in
   `references/gemini-thread-adaln-and-architecture.md`).
-- Bounds per role, and a zero-initialized matrix: *Measured* (2026-11-27, `log/2026-11-27-usui-fixed-bounds-and-conv.md`):
-  `usuitrack@311635f` makes `norm_bounds` absolute per group; grouping by `fan_out` with ceiling `√fan_out` and
-  `step_rule="fixed"` allows true zero-init on `ada.1` (`arm/usui-fixed-bounds`), and extending `usuitrack` to stacked
-  3D `[k, m, n]` matrices (`stacked-3d` `eb7209a`) puts the grouped 3×3 conv (`[6, 128, 1152]`) on full-rank Usui with
-  per-group ceiling `√128` (`arm/usui-fixed-conv`), gaining `−0.0020 / −0.0012` at 6000 and doubling conv normalized
-  stable rank. Waiting on maintainer to push `usuitrack` `stacked-3d` and decide on merging `arm/usui-fixed-conv` into
-  trunk.
 - Reading: EDM2's magnitude-preserving layers (REFERENCES, Objective).
 - The bound binds by the end of one pass of `a1-ref-1ep` (its `score.jsonl`, `weights.norm_ratio`); what it does
   over further epochs is not seen.
@@ -277,13 +249,15 @@ Open:
   them at half the width against the conv over groups of 128, read on loss and throughput. State: proposed, no arm.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
-- **Conv group size at 24 blocks under a proper optimizer.** The 8-block group-size sweep (`1, 8, 16, 32, 64, 128`,
+- **Conv formula and group size at 24 blocks under full-rank Usui.** The 8-block group-size sweep (`1, 8, 16, 32, 64, 128`,
   logs `2026-11-24-conv-groups`, `2026-11-24-conv-groups-128-and-kernels`) trained `conv.weight` under unbounded AdamW
   at fixed `fallback_lr`, confounding group size with an 11.3× relative-step sweep (`0.75%` to `8.5%` of init std) and
   norm drift behind `F.rms_norm`; at 24 blocks `a6-base-6k` did not carry the 8-block gain (`−0.0001 / +0.0008` against
-  a5 at `−4.8%` throughput). Settle: re-check `CONV_GROUP` (e.g. depthwise, 32, 128) at 24 blocks once the conv kernel
-  trains on full-rank Usui (or norm-bounded matched-step fallback), read on loss, directional features, and throughput.
-  State: open, waits on the optimizer upgrade.
+  a5 at `−4.8%` throughput). The conv kernel now trains on full-rank Usui (same `1.000 × lr` spectral and relative step
+  at every `CONV_GROUP`), and its normalized stable rank at `G = 128` (`0.35–0.45`, i.e. 45–58 effective singular
+  directions per group) points toward `G = 32–64`. Settle: revisit the conv formula (`out(c * rms_norm(read))` with
+  un-normed `c`) and sweep `CONV_GROUP` (`32, 64, 128`) at 24 blocks after tables replacement, read on annealed loss,
+  directional features, and throughput. State: open, waits on tables replacement.
 
 ### G11. The stream's scale
 
@@ -318,21 +292,23 @@ for K3, whose input gains change what the skips carry.
 
 ### H1. How much of the step's time can go?
 
-At d768x24 on usuitrack `92b23bc`, a 429.5 ms step breaks down as follows (log 2026-11-20-measurements-from-facts, Step time at d768x24):
-- forward and backward: 363.6 ms;
-- the Usui step: 57.6 ms for 131 matrices;
-- the GPU is busy about 397 ms, so launch overhead can win at most about 33 ms.
+At d768×24 on the upgraded trunk (`usuitrack` `lab` `04bc6b5`, batch 256 as 4 × 64, 146 Linears + 108 full-rank conv
+slices), a warm `556.7 ms` step breaks down as (`log/2026-11-27-step-profile-d24-usui-lab.md`):
+- data (`Stream.draw`, 4 micro-batches): `9.2 ms` (1.7 %), with 12 `cudaStreamSynchronize` calls/step from pageable H2D copies;
+- forward + backward: `474.8 ms` (85.3 %);
+- UsuiTrack step: `72.0 ms` wall (`38.4 ms` GPU under profiler, 12.9 %);
+- StochasticAdamW fallback step: `0.7 ms` (0.1 %).
 
 Open:
-- **The Usui step's time.** The usuitrack session reports 140 → 30 ms; the probe here measures 57.6 ms
-  synchronised, and under the profiler 101 ms of host time against 67 ms of GPU time
-  (`log/2026-11-16-step-profile-d24.md`). Settle: the same probe on the same matrices on both sides. Until then the
-  30 ms is not a fact here.
-- **Graphing at micro-batch 64.** It waits on the item above. Block-wise CUDA graphs are not measured in any log.
-- **Stacking same-shape matrices** for the polar step (`eigh` is removed and `usuitrack` `Block` already batches
-  same-shape matrices; further batching across shapes is a usuitrack question if step time still warrants it).
-- **Forward and backward are now 85 % of the step.** Further speed comes from the model's kernels more than from the
-  optimizer: compile, attention, the grouped conv, FP8 (`topics/speedrun-ports.md`).
+- **The Usui step's time (`usuitrack` PLAN V2).** The earlier `30 ms` vs `57.6 ms` discrepancy between repos was resolved
+  (`usuitrack` headlined `29 ms` at `rank_fraction = 0.05` on 12L while `nanodit` runs `0.1` on 24L; `7569b54` also
+  dropped `KERNEL_RANK` from `128` to `96`, pushing `r = 128, 160` onto eager `aten::bmm` — 434 calls / `15.9 ms` CUDA
+  per step). Settle in `usuitrack`: end-to-end re-verify `RANK_CAP`, `FULL_SHARE`, `KERNEL_RANK`, and host launch gap
+  (`~33.6 ms/step`).
+- **Pinned, non-blocking H2D copies in `Stream`** (`data.py`; branch `pinned-copy` `891d2c6`) to remove the 12 pageable
+  H2D `cudaStreamSynchronize` calls per step.
+- **Forward and backward are 85.3 % of the step.** Further speed comes primarily from the model's kernels: conv group
+  size (`G = 64` vs `128`, G10), compile, attention, FP8 (`topics/speedrun-ports.md`).
 
 The 2026-11-02 profile below is of d768x12 on usuitrack `zero-init`: about 140 ms of each step was fixed and
 launch-bound, and the Usui step made about 14,700 of 19,500 launches and synced 9 times, once per `eigh` (log 2026-11-20-measurements-from-facts, Sweep

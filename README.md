@@ -11,7 +11,7 @@ seed each.
   **EmbeddingGemma 2**'s 512-d token states after a two-block caption refiner
 - **Blocks:** three gated short-conv blocks (LFM2's) for every joint-attention block; a concatenating patch embed and
   a slice read-out, so the residual stream carries the working latent
-- **Optimizer:** **UsuiTrack**: the learning rate is a relative step, and each matrix stays in the ball of its init norm
+- **Optimizer:** **UsuiTrack** (`step_rule="fixed"`, per-role `√fan_out` Frobenius norm ceilings) on all Linear and grouped-conv matrices; `StochasticAdamW` on the rest
 - **Framework:** pure PyTorch, bf16 parameters, single GPU, no trainer framework
 
 It is a research log as much as a codebase: every design choice is in `docs/SPEC.md`, every number behind it in
@@ -83,10 +83,10 @@ stream carries the latent itself.
   block, through a projection of each block's own. The caption reaches the image only through attention. An empty
   caption, and 10 % of training captions, are replaced by learned null tokens, which makes classifier-free guidance
   possible at sampling.
-- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack trains every
-  matrix with a relative step and keeps each inside the ball of its initial norm; everything else trains with AdamW.
-  The design in full, with every init and every choice, is `docs/SPEC.md`; why each piece is there is in
-  `docs/archive/`.
+- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack (`step_rule="fixed"`,
+  `√fan_out` norm ceilings) trains every Linear matrix and every grouped conv kernel (in full space); everything else
+  trains with `StochasticAdamW`. The design in full, with every init and every choice, is `docs/SPEC.md`; why each
+  piece is there is in `docs/archive/`.
 
 ## Layout
 

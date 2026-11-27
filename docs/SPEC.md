@@ -46,7 +46,7 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | Width | 768 |
 | Depth | 24 layers |
 | Layout | A sequence of mixers, repeated to the depth: conv, conv, attention, conv, so the 3rd, 7th, … block is attention and the last a conv |
-| Mixer | LFM2's gated short conv: one Linear width → 3 × width from the modulated input gives B, C and v; a 3×3 conv over groups of 128 channels on the token grid reads B ⊙ v, each output channel reading its group's channels at each tap; its read, RMS-normed without a gain, times C, goes through an output Linear width → width and the gate into all channels. No branch norm, so a small C makes a small write |
+| Mixer | LFM2's gated short conv: one Linear width → 3 × width from the modulated input gives B, C and v; a 3×3 conv over groups of 128 channels on the token grid (stored as a contiguous 3D stacked parameter `[width // 128, 128, 128 × 9]`, zero-copy reshaped in `F.conv2d`) reads B ⊙ v, each output channel reading its group's channels at each tap; its read, RMS-normed without a gain, times C, goes through an output Linear width → width and the gate into all channels. No branch norm, so a small C makes a small write |
 | Attention | Joint: the image tokens' queries read, in one softmax, the image keys and the caption's keys and values (a Linear 512 → key/value heads, its own k norm, no RoPE; padding masked). GQA: query heads of dim 64 (12 at width 768), a quarter as many key/value heads. Each head's read is RMS-normed without a gain |
 | Sink | A learned null key per key/value head with value 0, met by the query before RoPE: a head with logit b on it writes σ(lse − b) times its normed read, so it can write nothing |
 | Caption refiner | Two blocks over the caption's token states alone, at their native 512, before any attention block reads them. The states enter RMS-normed to unit RMS, and each branch reads the state RMS-normed without a gain: self-attention (8 heads of 64, QK RMSNorm, no RoPE, padding masked) then SwiGLU (hidden 4 × 512), each branch with a branch norm and a zero-initialised per-channel gate; no t and no image tokens, so they run once per sample |
@@ -81,26 +81,26 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | Null tokens | EmbeddingGemma 2's `<bos>` and `<eos>` states of the empty caption, learned from there | fallback |
 | Q, K, V (fused, GQA), the caption's k, v, the refiner's Linears | fan-in normal | Usui |
 | Null keys | zero | fallback |
-| Conv block input Linear (B, C, v), grouped 3×3 and output Linear | fan-in normal | conv on the fallback, Linears on Usui |
+| Conv block input Linear (B, C, v), grouped 3×3 and output Linear | fan-in normal (`std = 1/√(128 × 9)` on the grouped 3×3) | Usui (Linears tracked; grouped 3×3 full space) |
 | Sigmoid gate projection | fan-in normal (σ ≈ 0.5 at start) | Usui |
 | Attention out-proj | fan-in normal | Usui |
 | SwiGLU up / gate / down | fan-in normal | Usui |
-| adaLN scale rows | small random | Usui, with the shared projection; tables on the fallback |
-| adaLN **gate** rows (shared projection and per-block table) | zero | Usui, with the shared projection; tables on the fallback |
+| adaLN **scale and gate** rows (shared projection and per-block table) | zero | Usui, with the shared projection; tables on the fallback |
 | Refiner gates | zero | fallback |
 | Long-skip weights | zero | fallback |
 | Branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
 
-At step 0 the zero gates make every block and every refiner block the identity, so `F = c(t)·x_t`.
+At step 0 the zero scale and gate rows make every block and every refiner block the exact identity (`1 + scale = 1`, `gate = 0`), so `F = c(t)·x_t`.
 
 ## 6. Optimizer: UsuiTrack
 
-- Every tracked matrix takes Usui's trust step, so `lr` is the relative step, and its Frobenius norm is clipped at the norm it has at its first step (Usui's `norm_bounds = (None, 1)`): each matrix lives in the ball of its init radius, set by its init (§5), with no floor and no weight decay. No tracked matrix is zero-initialized (§5), so every one has an init norm.
-- Frame size: one rank fraction for every tracked matrix. Every matrix is framed on its input side (Usui's default `side = "right"`).
-- Frames drawn at random when the optimizer is built (Usui's group key `frame_init = "random"`).
-- Linear LR warmup on both optimizers, then a constant lr. An anneal is a short run of its own, continued from a checkpoint: Usui's lr falls by a cosine to 1e-5, the fallback's by the same factor. No EMA of the weights, no merging of checkpoints.
-- Everything that is not a 2-D Linear weight, and the adaLN tables, train on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
-- Weight gradients through Usui's `Molegrad` (no `G` formed for tracked matrices); batches are built by gradient accumulation over micro-batches.
+- Every 2-D `Linear` weight and every grouped conv's 3-D stacked kernel (`[width // 128, 128, 128 × 9]`) trains on `UsuiTrack` with `step_rule = "fixed"` (shape-sized spectral step, moving zero-initialized matrices from step 1) and no weight decay.
+- Param groups are partitioned by `fan_out` (`param.shape[-2]`) with absolute Frobenius ceiling `norm_bounds = (None, √fan_out)` per matrix (per `[128, 1152]` group slice on the conv stack), with no floor.
+- Frame size: one rank fraction for every matrix (`rank_fraction = 0.1` on the trunk); matrices whose rank reaches a quarter of their shorter side (including the grouped conv `[128, 1152]`, `r = 128`) step in their full space with no frame. Every tracked matrix is framed on its input side (`side = "right"`).
+- Frames drawn at random when the optimizer is built (`frame_init = "random"`).
+- Linear LR warmup on both optimizers, then a constant lr (`usui_lr = 0.01`, `fallback_lr = 0.0025` on the trunk). An anneal is a short run of its own, continued from a checkpoint: Usui's lr falls by a cosine to 1e-5, the fallback's by the same factor. Short-run comparisons take 5000 constant-lr steps plus a 1000-step cooldown and are judged on the annealed score. No EMA of the weights, no merging of checkpoints.
+- Everything else (norms, biases, refiner gates, long-skip weights, null tokens/keys, adaLN tables) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
+- Weight gradients for subspace-tracked `Linear`s flow through Usui's `Molegrad` (no `G` formed); full-space matrices stay on standard PyTorch autograd; batches are built by gradient accumulation over micro-batches.
 - Precision: the model's parameters and activations are bf16; both optimizers write with stochastic rounding.
 
 ## 7. Training schedule
@@ -116,5 +116,5 @@ About 50 image tokens per image parameter in all:
 - Eval grid: 16 fixed prompts, each with its own fixed noise, one 4×4 grid every N steps.
 - Loss logged bucketed by t, with R² = 1 − loss·t²/E, E the mean square of the clean latents. The F loss is the clean-latent error over t, so R² is the share of the latents' energy the prediction recovers from the noisy input: 0 is no better than predicting zero, 1 is exact. Ten equal-width buckets in the records; wandb shows the loss in five (each the pooled pair).
 - Score at every eval, on two sets never trained on, each into its own record: the set's held-out rows (§1, in the training distribution), the eval, at the training resolution; and Lunara (out of it) at 256 px, whatever the training resolution. The score is the loss with each row's caption at 10 t per row drawn uniformly on (0, 1), whatever t the run trains on, with the row's own noise; noise and t are fixed by the eval seed, the same at every eval. Each set gives one loss and one R², and each in ten equal bins of t; and R² per band of spatial frequency on the latent, by the period in tokens: over three tokens (beyond a 3×3 conv's reach), one to three, inside one token, each its error's share over its share of the latents' energy, per bin and over all.
-- At every eval, of the tracked matrices: the global Frobenius norm and its ratio to the init norm, and per role (the parameter name without the block index, prefixed by the block's mixer) the stable rank `‖W‖²_F / σ²_max` over the shorter side, averaged over the role's blocks; and per role the norm of each matrix's step before the lift, `‖unit_polar(moment)‖`, averaged over the role's blocks.
+- At every eval, of the Usui-trained matrices: the global Frobenius norm and its ratio to the configured norm ceilings; per role (the parameter name without the block index, prefixed by the block's mixer) the normalized stable rank `‖W‖²_F / σ²_max` over the shorter side, averaged over the role's blocks (and per group slice for stacked 3-D weights); and per role the norm of each matrix's (or group slice's) step before the lift, `‖unit_polar(moment)‖`.
 - Logs: plain JSONL files, the record: one line per `log_every` steps, the reads averaged over them on the GPU. wandb mirrors a part for live curves: the training reads, the loss and R² of both score sets, the held-out score's loss by t in fifths, the weight reads and the eval grid.
