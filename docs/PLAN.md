@@ -15,11 +15,9 @@ agreed arm.
 ### A3. Does Usui need `eigh` at all?
 
 A first frame fitted to a low-rank first gradient is not worth an `eigh`: the trunk draws its frames at random, and
-usuitrack's random range finder fits without one. The aim (Molegrad's too) is closed-form, a Rayleigh-quotient
-projection. `eigh` remains once per step in the frame turn: the spectra of the [r, r] tangent Grams that `turn` rotates
-by (usuitrack `frame.tangent_spectra`), one stacked, launch-bound call that syncs with the host (H1). Settle: on a
-usuitrack branch, the turn without `eigh` against the current one, by loss and `grad_capture_probe`; merged only
-if it holds.
+usuitrack's random range finder fits without one. `eigh` has now been removed from `usuitrack` (`frame.follow` uses
+Newton-Schulz + one Polar Express retraction with no host sync; `frame.tangent_spectra` is gone). State: ready for
+maintainer closure.
 
 ### A4. The polar step over the writers' two geometries
 
@@ -97,12 +95,14 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
 
 ### C2. Warmup and the fallback lr at the chosen Usui lr
 
-*Decided* (2026-11-16): usui lr 2e-3. At 6000 constant-lr steps at d768x12 on the merged set it ends 0.0113 ahead of
-4e-3 (`log/2026-11-14-reference-6k-lr2e-3.md`); the curve does not say 2e-3 is the optimum, and it is carried to
-depth 24 untested there (G4). Open: the warmup length, and the fallback lr (2.5e-3 in the reference) at 2e-3. Settle:
-config-only arms against the reference. 1e-3 over a first pass at depth 24, annealed, ends 0.017 behind held-out
-and 0.011 on Lunara (`log/2026-11-21-lr1e3-one-pass.md`); *Decided* (2026-11-21): the first pass stays at 2e-3. *Hypothesis*: 1e-3 pays
-from the second pass on; not run.
+*Decided* (2026-11-16): usui lr 2e-3 under `step_rule="trust"`. At 6000 constant-lr steps at d768x12 on the merged set it ends 0.0113 ahead of
+4e-3 (`log/2026-11-14-reference-6k-lr2e-3.md`); that comparison was unannealed. *Measured* (2026-11-27,
+`log/2026-11-27-usui-fixed-bounds-and-conv.md`): under `step_rule="fixed"` with `√fan_out` ceilings and full-rank Usui
+on the grouped 3×3 conv (`arm/usui-fixed-conv`), `usui_lr = 0.0045, 0.006, 0.009, 0.014` followed by 1500-step cosine
+anneals improve monotonically after cooldown (`1.2294 → 1.2254 → 1.2213 → 1.2193` held-out, `1.2739 → 1.2710 → 1.2683 →
+1.2647` Lunara), even though `0.014` reads worse at constant lr. Open: the warmup length, the fallback lr at the chosen
+fixed Usui lr, and whether a higher constant lr (`0.009–0.014`) holds its lead over a full one-pass (32k-step) run +
+anneal. *Decided* (2026-11-21, for `trust`): the first pass stays at 2e-3 (`log/2026-11-21-lr1e3-one-pass.md`).
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
@@ -166,8 +166,11 @@ compose without a sign of a position fault.
 
 SPEC says "small random". Std 0.02 on the shared 768→3072 projection makes the
 blocks' scale rows far from zero at init (log 2026-11-20-measurements-from-facts, init), so
-`1 + scale` starts far from 1. A fan-in-scaled or 10× smaller init would start near
-identity.
+`1 + scale` starts far from 1, and under old relative norm bounds caps `ada.1` at norm 21.72.
+*Measured* (2026-11-27, `log/2026-11-27-usui-fixed-bounds-and-conv.md`): under `step_rule="fixed"` with absolute
+ceiling `√3072 = 55.43`, zero-initializing both `ada.1.weight` and every block's `table` starts at exact identity
+(`1 + scale = 1, gate = 0`) and trains cleanly from step 1 (`arm/usui-fixed-bounds`, `arm/usui-fixed-conv`). State:
+ready for maintainer closure with the optimizer upgrade.
 
 ### F4. Block layout: mixers, parallel blocks, RoPE and head sharing
 
@@ -249,8 +252,13 @@ Open:
 - A bound per output row instead of per matrix. The rows of `out` and `w_down` that write the 128 image
   channels have another role than those writing meta, and share one bound with them now (the thread in
   `references/gemini-thread-adaln-and-architecture.md`).
-- Bounds per role, and a zero-initialized matrix: Usui's bounds are multiples of the init norm, so a matrix that
-  starts at zero cannot take them; none does here (§5).
+- Bounds per role, and a zero-initialized matrix: *Measured* (2026-11-27, `log/2026-11-27-usui-fixed-bounds-and-conv.md`):
+  `usuitrack@311635f` makes `norm_bounds` absolute per group; grouping by `fan_out` with ceiling `√fan_out` and
+  `step_rule="fixed"` allows true zero-init on `ada.1` (`arm/usui-fixed-bounds`), and extending `usuitrack` to stacked
+  3D `[k, m, n]` matrices (`stacked-3d` `eb7209a`) puts the grouped 3×3 conv (`[6, 128, 1152]`) on full-rank Usui with
+  per-group ceiling `√128` (`arm/usui-fixed-conv`), gaining `−0.0020 / −0.0012` at 6000 and doubling conv normalized
+  stable rank. Waiting on maintainer to push `usuitrack` `stacked-3d` and decide on merging `arm/usui-fixed-conv` into
+  trunk.
 - Reading: EDM2's magnitude-preserving layers (REFERENCES, Objective).
 - The bound binds by the end of one pass of `a1-ref-1ep` (its `score.jsonl`, `weights.norm_ratio`); what it does
   over further epochs is not seen.
@@ -321,9 +329,8 @@ Open:
   (`log/2026-11-16-step-profile-d24.md`). Settle: the same probe on the same matrices on both sides. Until then the
   30 ms is not a fact here.
 - **Graphing at micro-batch 64.** It waits on the item above. Block-wise CUDA graphs are not measured in any log.
-- **Stacking same-shape matrices** for `eigh` and the polar step in chunks sized to the memory free after backward,
-  when the activations are gone (`references/handover-2026-11-12-residual-gating.md`, E7). At depth 24 every block
-  type repeats six times. A usuitrack change.
+- **Stacking same-shape matrices** for the polar step (`eigh` is removed and `usuitrack` `Block` already batches
+  same-shape matrices; further batching across shapes is a usuitrack question if step time still warrants it).
 - **Forward and backward are now 85 % of the step.** Further speed comes from the model's kernels more than from the
   optimizer: compile, attention, the grouped conv, FP8 (`topics/speedrun-ports.md`).
 

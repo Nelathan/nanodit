@@ -22,8 +22,10 @@ entry points to where its evidence lives. The measurements that stood here befor
   HANDOVER. Compare arms at the same wall-clock as well as the same step when their speeds differ.
 - Short runs measure cost, not stability: the spikes of a run without the norm ceiling began late and grew with the
   run (log 2026-11-20-measurements-from-facts, Spikes).
-- A constant-lr run understates where an anneal takes it; a cooldown is its own short run (SPEC §6). The late gain of
-  a run follows its relative step.
+- A constant-lr run understates where an anneal takes it; a cooldown is its own short run (SPEC §6). Under Usui
+  `step_rule="fixed"` with norm bounds, constant-lr ranking can invert after cooldown: a higher lr can read worse at
+  constant lr (higher steady-state noise floor) while landing well ahead after cooldown (log
+  2026-11-27-usui-fixed-bounds-and-conv). The late gain of a run follows its relative step.
 
 ## Model and optimizer
 
@@ -50,8 +52,11 @@ entry points to where its evidence lives. The measurements that stood here befor
   is exactly zero. A test of "nothing moved" holds to a tolerance on CUDA.
 - Usui's `grad_capture` under Molegrad is a probed estimate and can read above 1: comparable across runs and steps,
   not the true share.
-- `torch.linalg.eigh` reads back to the host on CUDA, so each Usui step syncs and cannot be captured as one CUDA graph.
-  At small batch the step is launch-bound, and the Usui step's fixed cost is most of it (PLAN H1).
+- A grouped conv behind scale-invariant `F.rms_norm` trained by unbounded `StochasticAdamW` (`weight_decay = 0`)
+  drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
+  full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).
+- `usuitrack` (`frame.follow`) uses Newton-Schulz + one Polar Express retraction for frame follow instead of
+  `torch.linalg.eigh`, with no per-step `eigh` host sync.
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth, `model.DiT.forward`) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
