@@ -9,7 +9,7 @@ the share of rows whose demand is persistent (|mean| over 3 standard errors); th
 over the width, so its coherence is the slice's against the meta part's); the demand's split-half correlation, its
 reliability; the correlation of the step's row-scale component with the demand, summed over the same steps, which
 shares their gradient noise, and across halves (one half's step against the other's demand, averaged both ways),
-which needs a demand that persists; and the matrix's norm over its init norm. Nothing is saved.
+which needs a demand that persists; and the matrix's norm over its ceiling. Nothing is saved.
 
 usage: probe_write_scales.py RUN_DIR STEP STEPS
 """
@@ -75,12 +75,13 @@ def main(run_dir: str, step: int, steps: int) -> None:
         print(f"step {k + 1}/{steps}", flush=True)
 
     print(f"{run.name} step {step}, {steps} steps: per writer and part, persistent share / coherence / split-half r / "
-          "step-demand r, same steps / across halves, and the matrix's norm over its init norm")
+          "step-demand r, same steps / across halves, and the matrix's norm over its ceiling")
     for (i, kind, writer, w), d, m in zip(writers, demand, moved):
         d, m = torch.stack(d), torch.stack(m)  # [steps, width]
         mean, sem = d.mean(0), d.std(0) / steps**0.5
         half = steps // 2
-        ratio = w.inner.weight.float().norm() / optimizers[0].state[w.inner.weight]["init_norm"]
+        ceiling = next(g["norm_bounds"][1] for g in optimizers[0].param_groups if any(p is w.inner.weight for p in g["params"]))
+        ratio = w.inner.weight.float().norm() / ceiling
         reads = []
         for part in (slice(0, TOKEN_DIM), slice(TOKEN_DIM, None)):
             persistent = float((mean[part].abs() > 3 * sem[part]).float().mean())

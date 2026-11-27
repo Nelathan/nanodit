@@ -192,26 +192,31 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
 
 @torch.no_grad()
 def weight_reads(model, matrix) -> dict:
-    """The tracked matrices' global Frobenius norm and its ratio to the init norm; per role the stable rank
+    """The tracked matrices' global Frobenius norm and its ratio to the configured norm ceilings; per role the stable rank
     ||W||_F^2 / sigma_max^2 over the shorter side, averaged over the role's blocks; and per role, in block order, each
     matrix's norm of its step before the lift, ||unit_polar(moment)||, from the moment as held: 1 for a moment that fills its planes,
     sqrt(k / s) for one that fills k of s (SPEC §8). A role is the parameter's name without its block index, prefixed
     by the block's mixer, since conv and attention both have `out`."""
     names = {id(p): n for n, p in model.named_parameters()}
     kinds = {f"blocks.{i}.": "conv." if block.is_conv else "attn." for i, block in enumerate(model.blocks)}
-    total, init, ranks, steps = 0.0, 0.0, {}, {}
+    total, bound, ranks, steps = 0.0, 0.0, {}, {}
     for group in matrix.param_groups:
+        ceiling = float(group["norm_bounds"][1])
         for param in group["params"]:
             weight, name = param.float(), names[id(param)].removesuffix(".weight")
-            frobenius = weight.square().sum()
-            total += frobenius.item()
-            init += float(matrix.state[param]["init_norm"]) ** 2
-            stable = (frobenius / torch.linalg.matrix_norm(weight, ord=2).square()).item() / min(weight.shape)
             prefix = next((p for p in kinds if name.startswith(p)), "")
             role = kinds[prefix] + name.removeprefix(prefix) if prefix else name
-            ranks.setdefault(role, []).append(stable)
-            steps.setdefault(role, []).append(torch.linalg.vector_norm(unit_polar(matrix.state[param]["moment"].float())).item())
-    return dict(norm=math.sqrt(total), norm_ratio=math.sqrt(total / init), stable_rank={role: sum(v) / len(v) for role, v in ranks.items()}, step_norm=steps)
+            w_slices = [weight] if weight.ndim == 2 else list(weight.unbind(0))
+            m_slices = [matrix.state[param]["moment"].float()] if weight.ndim == 2 else list(matrix.state[param]["moment"].float().unbind(0))
+            for w_slice, m_slice in zip(w_slices, m_slices, strict=True):
+                frobenius = w_slice.square().sum()
+                total += frobenius.item()
+                bound += ceiling ** 2
+                sigma_sq = torch.linalg.matrix_norm(w_slice, ord=2).square().clamp_min(1e-12)
+                stable = (frobenius / sigma_sq).item() / min(w_slice.shape)
+                ranks.setdefault(role, []).append(stable)
+                steps.setdefault(role, []).append(torch.linalg.vector_norm(unit_polar(m_slice)).item())
+    return dict(norm=math.sqrt(total), norm_ratio=math.sqrt(total / bound), stable_rank={role: sum(v) / len(v) for role, v in ranks.items()}, step_norm=steps)
 
 
 def append_jsonl(path: Path, record: dict) -> None:

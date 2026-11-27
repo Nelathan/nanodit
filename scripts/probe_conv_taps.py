@@ -22,7 +22,7 @@ def main(run_dir: str, step: int) -> None:
     for i, block in enumerate(model.blocks):
         if not block.is_conv:
             continue
-        w = block.conv.weight  # [width, inputs per group, k, k]
+        w = block.conv_weight.view(block.width, -1, 3, 3)  # [width, inputs per group, k, k]
         k = w.shape[-1]
         pos = torch.arange(k) - k // 2
         ring = torch.maximum(pos.abs()[:, None], pos.abs()[None, :])  # [k, k]
