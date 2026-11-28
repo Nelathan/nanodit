@@ -2,7 +2,7 @@ import pytest
 import torch
 
 from nanodit.data import pad_sequences
-from nanodit.model import DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
+from nanodit.model import ADA_DIM, DiT, GATE_ROWS, N_MOD, NULL_TOKENS, SEQ_DIM, Prompt
 
 PAIR = ("conv", "attn")  # the smallest layout with every kind of matrix
 needs_cuda = pytest.mark.cuda
@@ -28,8 +28,8 @@ def autograd_only_on_cuda(request):
 
 def open_gates(model):
     """Opens the zero-initialised gates, so every block's output reaches F and every matrix gets a gradient."""
-    for block in model.blocks:
-        block.table.data[list(GATE_ROWS)] = 0.5
+    model.ada_proj[1].bias.data.fill_(1.0)
+    model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)[:, list(GATE_ROWS)] = 0.5 / ADA_DIM
 
 
 @pytest.fixture

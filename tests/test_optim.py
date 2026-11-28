@@ -6,7 +6,7 @@ from conftest import PAIR, needs_cuda, open_gates
 from usuitrack.frame import rank
 
 from nanodit.data import pad_sequences
-from nanodit.model import GATE_ROWS, NULL_TOKENS, SEQ_DIM, TOKEN_DIM, DiT, Prompt
+from nanodit.model import NULL_TOKENS, SEQ_DIM, DiT, Prompt
 from nanodit.objective import flow_loss, noisy, target
 from nanodit.optim import build_optimizers
 
@@ -19,15 +19,14 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     adam = {names[id(p)] for g in fallback.param_groups for p in g["params"]}
     assert usui | adam == set(names.values()) and not usui & adam
     assert all(model.get_parameter(n).ndim in (2, 3) for n in usui)
-    assert {"null_tokens", "blocks.0.table", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight"} <= adam
-    assert {"ada.1.weight", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "blocks.0.conv_weight", "patch_embed.weight"} <= usui
+    assert {"null_tokens", "ada_proj.1.bias", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight"} <= adam
+    assert {"ada_proj.1.weight", "ada_blocks", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "blocks.0.conv_weight", "patch_embed.weight"} <= usui
     assert all((g["side"], g["step_rule"], g["frame_init"]) == ("right", "fixed", "random") for g in matrix.param_groups)
     for g in matrix.param_groups:
         for p in g["params"]:
             assert g["norm_bounds"] == (None, math.sqrt(p.shape[-2]))
-    # Neutral identity init: ada.1 and block tables start at exact zero (moved from zero under fixed step rule)
-    assert model.ada[1].weight.abs().max().item() == 0.0
-    assert all(b.table.abs().max().item() == 0.0 for b in model.blocks)
+    # Neutral identity init: per-block ada_blocks starts at exact zero (moved from zero under fixed step rule)
+    assert model.ada_blocks.abs().max().item() == 0.0
 
 
 @needs_cuda
@@ -39,26 +38,26 @@ def test_the_first_step_moves_only_what_the_zero_gates_leave_a_gradient():
     tracked = {id(p) for g in optimizers[0].param_groups for p in g["params"]}
     matrices = {n: p.detach().clone() for n, p in model.named_parameters() if id(p) in tracked}
     train_step(model, optimizers, *batch(0))
-    # F = c(t)·x_t at init: the loss reaches the shared projection through the gate rows, and nothing else, since the
-    # patch embed fills meta channels that no gate lets into F yet; every other tracked matrix sits behind a zero
-    # gate: its gradient is exactly zero, so its random frame (or its full space) catches nothing and it does not move
+    # F = c(t)·x_t at init: the loss reaches ada_blocks through the gate rows, and nothing else, since every other
+    # tracked matrix sits behind a zero gate: its gradient is exactly zero, so it does not move
     stepped = {n for n, p in model.named_parameters() if "moment" in optimizers[0].state.get(p, {})}
     assert len(matrices) > 10 and stepped == set(matrices)
-    assert model.ada[1].weight.float().norm().item() > 1e-2  # moved from exact zero under step_rule="fixed"
-    assert optimizers[0].state[model.ada[1].weight]["moment"].float().norm().item() > 0
+    assert model.ada_blocks.float().norm().item() > 1e-2  # moved from exact zero under step_rule="fixed"
+    assert optimizers[0].state[model.ada_blocks]["moment"].float().norm().item() > 0
     # Every other tracked matrix had zero gradient: its moment stays zero, and its direction does not move
     # (any ~0.1-0.6% norm shift is strictly the absolute ceiling clamping a Gaussian draw slightly above sqrt(fan_out))
     for n, before in matrices.items():
-        if n == "ada.1.weight":
+        if n == "ada_blocks":
             continue
         p = model.get_parameter(n)
         assert optimizers[0].state[p]["moment"].abs().max().item() == 0.0, n
         p_flat, b_flat = p.float().flatten(-2), before.float().flatten(-2)
         cos = ((p_flat * b_flat).sum(-1) / (p_flat.norm(dim=-1) * b_flat.norm(dim=-1))).min().item()
         assert cos > 1 - 1e-4, (n, cos)
-    # AdamW's first step is lr times the gradient's sign, up to bf16 rounding
-    # (only the first 128 channels, the ones F reads, have an upstream gradient yet)
-    assert abs(model.blocks[1].table[list(GATE_ROWS), :TOKEN_DIM].float().abs().mean() / fallback_lr - 1) < 0.05
+    # On step 2 (step 1 had zero gradient, so AdamW's step-2 bias correction scales sign(g) by ~0.744 * fallback_lr)
+    train_step(model, optimizers, *batch(1))
+    expected = fallback_lr * ((1 - 0.9) / (1 - 0.9**2)) / math.sqrt((1 - 0.999) / (1 - 0.999**2))
+    assert abs(model.ada_proj[1].bias.float().abs().mean().item() / expected - 1) < 0.05
 
 
 def trained_model(steps=2):
@@ -99,7 +98,7 @@ def test_tracked_matrices_have_no_gradient_and_still_move():
     assert qkv.grad is None and not qkv.requires_grad
     assert not torch.equal(qkv, before)
     assert optimizers[0].state[qkv]["frame"].shape[-1] == rank(qkv.shape, 0.1)
-    assert model.blocks[0].table.requires_grad  # fallback parameters keep their gradients
+    assert model.ada_proj[1].bias.requires_grad  # fallback parameters keep their gradients
 
 
 @needs_cuda
@@ -129,7 +128,7 @@ def test_accumulated_micro_batches_give_the_full_batch_fallback_gradient():
             x_t = noisy(x[sl], eps[sl], t[sl])
             loss = (model(x_t, t[sl], prompt.rows(i, i + micro_batch)) - target(x[sl], eps[sl], x_t)).square().mean()
             (loss * micro_batch / 8).backward()
-        grads.append(model.blocks[0].table.grad.clone())
+        grads.append(model.blocks[0].mlp_norm.weight.grad.clone())
     # bf16 sums the split batch in a different order, so equal only up to rounding; a lost or doubled
     # micro-batch would be off by tens of percent
     assert grads[0].abs().max() > 0 and (grads[0].float() - grads[1].float()).norm() < 0.03 * grads[0].float().norm()  # measured 0.003

@@ -18,6 +18,7 @@ TIME_DIM = 256
 ROPE_BASE = 10000.0
 N_MOD = 4  # scale and gate for the token mixer (attention or conv), then for the MLP
 GATE_ROWS = (1, 3)
+ADA_DIM = 32  # bottleneck width feeding every block's per-channel modulation from time_mlp(t)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
 CONV_GROUP = 128  # channels per conv group: each output channel reads its group's channels at each tap
 KV_RATIO = 4  # query heads per key/value head
@@ -119,7 +120,6 @@ class Block(nn.Module):
         self.kv_heads = max(1, self.heads // KV_RATIO)
         assert self.heads % self.kv_heads == 0
         self.is_conv = mixer == "conv"
-        self.table = nn.Parameter(torch.zeros(N_MOD, width))
         if self.is_conv:
             assert width % CONV_GROUP == 0
             # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [128, 1152] map for full-rank UsuiTrack,
@@ -143,17 +143,22 @@ class Block(nn.Module):
 
     def forward(self, x: Tensor, mod: Tensor, rope: tuple[Tensor, Tensor], text: Tensor, mask: Tensor, h: int, w: int) -> Tensor:
         B, N, _ = x.shape
-        scale_a, gate_a, scale_m, gate_m = (mod + self.table).unbind(1)
+        scale_a, gate_a, scale_m, gate_m = mod.unbind(1)
+        # bounded positive read gains in (0, 4) with f(0) = 1, f'(0) = 1; bounded write gates in (-1, 1)
+        gain_a = (1 + torch.tanh(0.5 * scale_a)).square()
+        gain_m = (1 + torch.tanh(0.5 * scale_m)).square()
+        alpha_a = torch.tanh(gate_a)
+        alpha_m = torch.tanh(gate_m)
 
         # the branch reads the stream as it is: the slice raw at the prediction's scale, the meta channels held at
         # unit RMS, so the slice's share of the read is set by the slice alone
-        y = x * (1 + scale_a[:, None])
+        y = x * gain_a[:, None]
         if self.is_conv:
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
             w_conv = self.conv_weight.view(self.width, CONV_GROUP, 3, 3)
             read = F.conv2d((b * v).transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
             # The norm sits on the read, not after `out`, so a small C makes a small write: a token can abstain.
-            x = self.write(x, gate_a[:, None] * self.out(c * F.rms_norm(read, (self.width,))))
+            x = self.write(x, self.out(c * F.rms_norm(read, (self.width,))), alpha_a[:, None])
         else:
             kv = self.kv_heads * HEAD_DIM
             q, k, v = self.qkv(y).split([self.width, kv, kv], dim=-1)
@@ -161,16 +166,21 @@ class Block(nn.Module):
             k, v = (a.view(B, N, self.kv_heads, HEAD_DIM).transpose(1, 2) for a in (k, v))
             q_normed = self.q_norm(q)
             q, k = apply_rope(q_normed, *rope), apply_rope(self.k_norm(k), *rope)
-            x = self.write(x, gate_a[:, None] * self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y))))
+            x = self.write(x, self.out(self.joint_read(q, q_normed, k, v, text, mask) * torch.sigmoid(self.gate(y))), alpha_a[:, None])
 
-        y = x * (1 + scale_m[:, None])
-        return self.write(x, gate_m[:, None] * self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y))))
+        y = x * gain_m[:, None]
+        return self.write(x, self.mlp_norm(self.w_down(F.silu(self.w_gate(y)) * self.w_up(y))), alpha_m[:, None])
 
     @staticmethod
-    def write(x: Tensor, delta: Tensor) -> Tensor:
-        """A branch's write: added to the slice; added to the meta channels, which are then normed back to unit RMS,
-        so the meta part cannot grow and a write's weight against it is its gate."""
-        return torch.cat([x[..., :TOKEN_DIM] + delta[..., :TOKEN_DIM], hold(x[..., TOKEN_DIM:] + delta[..., TOKEN_DIM:])], dim=-1)
+    def write(x: Tensor, delta: Tensor, gate: Tensor) -> Tensor:
+        """A branch's write with bounded gate alpha in (-1, 1): added to the slice as alpha * delta; blended into the
+        meta channels as an EMA-like update hold((1 - alpha^2) * meta + alpha * delta), identity at alpha = 0 with unit
+        derivative and full overwrite capacity as |alpha| -> 1."""
+        ga_s, ga_m = gate[..., :TOKEN_DIM], gate[..., TOKEN_DIM:]
+        return torch.cat([
+            x[..., :TOKEN_DIM] + ga_s * delta[..., :TOKEN_DIM],
+            hold((1 - ga_m.square()) * x[..., TOKEN_DIM:] + ga_m * delta[..., TOKEN_DIM:]),
+        ], dim=-1)
 
     def joint_read(self, q: Tensor, q_normed: Tensor, k: Tensor, v: Tensor, text: Tensor, mask: Tensor) -> Tensor:
         """Each head's read over [image keys, caption keys], RMS-normed per head with no gain and scaled by the share of its mass the null key leaves: softmax with a null key of logit b and value 0 is
@@ -240,7 +250,10 @@ class DiT(nn.Module):
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
         self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
-        self.ada = nn.Sequential(nn.SiLU(), nn.Linear(width, N_MOD * width, bias=False))  # the per-block tables are its offset
+        # Per-block bottleneck adaLN: c [B, width] -> unit-RMS z [B, ADA_DIM] -> [B, depth, N_MOD, width].
+        # Stacked as a 3-D [depth, N_MOD * width, ADA_DIM] full-rank Usui parameter (zero unbounded per-block tables).
+        self.ada_proj = nn.Sequential(nn.SiLU(), nn.Linear(width, ADA_DIM))
+        self.ada_blocks = nn.Parameter(torch.zeros(depth, N_MOD * width, ADA_DIM))
         self.blocks = nn.ModuleList(Block(width, mixer) for mixer in mixers)
         # long skips: the stream after block i is added before block depth - 1 - i, by two scalars: [slice, meta]
         self.skips = nn.ParameterList(nn.Parameter(torch.zeros(2)) for _ in range(depth // 2))
@@ -251,11 +264,9 @@ class DiT(nn.Module):
     def init_weights(self) -> None:
         for m in self.modules():
             fan_in_normal(m)
-        # Neutral identity init: scale = 0, gate = 0 on both the shared projection and every block's table.
-        # Under step_rule="fixed" with absolute norm bounds, ada.1 moves from zero on its first nonzero gradient.
-        self.ada[1].weight.zero_()
-        for block in self.blocks:
-            block.table.zero_()
+        # Neutral identity init: per-block modulation projections start at exact zero (gain = 1, alpha = 0).
+        # Under step_rule="fixed" with absolute norm bounds, ada_blocks moves from zero on its first nonzero gradient.
+        self.ada_blocks.zero_()
 
     def null_prompt(self, batch: int, length: int) -> Prompt:
         """The empty caption for `batch` rows, its tokens padded to `length`."""
@@ -264,9 +275,10 @@ class DiT(nn.Module):
         return Prompt(tokens, mask)
 
     def modulation(self, t: Tensor) -> Tensor:
-        """The adaLN rows shared by every block at t, [B, N_MOD, width]; each block adds its table."""
+        """Each block's own t-conditioned adaLN rows, [B, depth, N_MOD, width]."""
         c = self.time_mlp(timestep_sinusoid(t).to(self.patch_embed.weight.dtype))
-        return self.ada(c).view(-1, N_MOD, self.width)
+        z = F.rms_norm(self.ada_proj(c), (ADA_DIM,))
+        return torch.einsum("bd,lmd->blm", z, self.ada_blocks).view(-1, len(self.blocks), N_MOD, self.width)
 
     def forward(self, x: Tensor, t: Tensor, prompt: Prompt) -> Tensor:
         """x [B, 2, H, W] latent at noise level t [B] -> F [B, 2, H, W].
@@ -293,7 +305,7 @@ class DiT(nn.Module):
                 (to_slice, to_meta), early = self.skips[i - receivers], saved.pop()
                 tokens = torch.cat([tokens[..., :TOKEN_DIM] + to_slice * early[..., :TOKEN_DIM],
                                     hold(tokens[..., TOKEN_DIM:] + to_meta * early[..., TOKEN_DIM:])], dim=-1)
-            tokens = block(tokens, mod, rope, text_tokens, prompt.mask, h, w)
+            tokens = block(tokens, mod[:, i], rope, text_tokens, prompt.mask, h, w)
             if i < len(self.skips):
                 saved.append(tokens)
         return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()

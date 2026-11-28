@@ -1,8 +1,6 @@
-"""The size of the adaLN gates of a checkpoint, before any bound: per block, `mod + table` in the gate rows at the
-score's 10 t, read as the RMS over channels and t, the largest |gate|, and the share of channels with |gate| > 1, where
-a tanh would start to bend it; then the RMS of each part, the shared projection's and each block's table's, and the
-gates' RMS on the slice (the first TOKEN_DIM channels, the output) against the meta channels.
-CPU, fp32: it runs beside a training run.
+"""The size of the per-block bounded adaLN gates and read gains of a checkpoint at the score's 10 t: per block,
+post-tanh write gates `tanh(mod_g)` and bounded read gains `(1 + tanh(0.5 * mod_s))^2`. CPU, fp32: it runs beside a
+training run.
 
 usage: probe_gates.py RUN_DIR STEP
 """
@@ -23,16 +21,17 @@ def main(run_dir: str, step: int) -> None:
     run = Path(run_dir)
     cfg, model = load_run(run, step, torch.device("cpu"), torch.float32)
     t = t_uniform(PROBE_TS)
-    mod = model.modulation(t)
-    shared = mod[:, list(GATE_ROWS)]
-    print("shared projection's gates, RMS: " + " / ".join(f"{g.square().mean().sqrt():.3f}" for g in shared.unbind(1)))
-    print(f"{run.name} step {step}: per block, mixer-branch gate then MLP-branch gate, as RMS / max |g| / share |g| > 1")
+    mod = model.modulation(t)  # [t, depth, 4, width]
+    print(f"{run.name} step {step}: per block, mixer then MLP gate (post-tanh RMS / max |g|); mean gain [ms mm ps pm]; pre-tanh gate RMS; slice/meta gate RMS")
     for i, block in enumerate(model.blocks):
-        gates = (mod + block.table)[:, list(GATE_ROWS)]  # [t, 2, width]
-        reads = [f"{g.square().mean().sqrt():.3f} / {g.abs().max():.2f} / {(g.abs() > 1).float().mean():.4f}" for g in gates.unbind(1)]
-        table = " / ".join(f"{row.square().mean().sqrt():.3f}" for row in block.table[list(GATE_ROWS)])
+        bm = mod[:, i]  # [t, 4, width]
+        gains = (1 + torch.tanh(0.5 * bm[:, [0, 2]])).square()
+        gates = torch.tanh(bm[:, list(GATE_ROWS)])
+        reads = [f"{g.square().mean().sqrt():.3f} / {g.abs().max():.2f}" for g in gates.unbind(1)]
+        raw_rms = " / ".join(f"{g.square().mean().sqrt():.3f}" for g in bm[:, list(GATE_ROWS)].unbind(1))
+        gm = " ".join(f"{v:.2f}" for g in gains.unbind(1) for v in (g[..., :TOKEN_DIM].mean(), g[..., TOKEN_DIM:].mean()))
         lanes = "   ".join(f"{g[..., :TOKEN_DIM].square().mean().sqrt():.3f} / {g[..., TOKEN_DIM:].square().mean().sqrt():.3f}" for g in gates.unbind(1))
-        print(f"{i:2d} {"conv" if block.is_conv else "attn"} " + "   ".join(reads) + f"   table RMS {table}   slice / meta RMS {lanes}", flush=True)
+        print(f"{i:2d} {'conv' if block.is_conv else 'attn'} " + "   ".join(reads) + f"   g [{gm}]   raw {raw_rms}   slice/meta {lanes}", flush=True)
 
 
 if __name__ == "__main__":
