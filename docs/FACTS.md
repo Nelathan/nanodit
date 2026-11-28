@@ -66,7 +66,7 @@ entry points to where its evidence lives. The measurements that stood here befor
 - `usuitrack` (`frame.follow`) uses Newton-Schulz + one Polar Express retraction for frame follow instead of
   `torch.linalg.eigh`, with no per-step `eigh` host sync.
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
-  block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth, `model.DiT.forward`) adds
+  block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
   rounding noise (log 2026-11-24-skip-scalars-chain). Under blockwise bottleneck adaLN, static mirrored skips inflate
   `c(t)·x_t` on the slice at low `t` before subtracting it back off; removing them beats the 12-skip trunk and renders

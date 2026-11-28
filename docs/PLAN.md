@@ -170,8 +170,8 @@ is not read. Settle: read it and sort every record into the ledger.
 SwiGLU at 4 × width (SPEC §3) against ReLU² at equal parameters (`6 ×` hidden) and smaller width (`4 ×`), and
 pre-activation-capped SwiGLU (SiTU-GLU). Grounded in CP-MLPs (`arXiv:2611.13647`, `topics/speedrun-ports.md`): untied
 bilinear/GLU units halve required width on quadratic interactions like `x² − y² = (x + y)(x − y)` at `2×` input weights,
-so width-matched and param-matched comparisons separate expressivity from parameter budget. Settle: arms after K3 +
-skips/taps close, read on annealed loss and img/s.
+so width-matched and param-matched comparisons separate expressivity from parameter budget. Settle: arms after G12 + K3
+close, read on annealed loss and img/s.
 
 ---
 
@@ -267,15 +267,16 @@ Open:
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, queued after K3 + skips/taps.
+  State: open, queued after G12 + K3.
 
-### G12. Replacing mirrored skips with sparse speedrun taps (and checking `mlp_norm`)
+### G12. Block MLP normalization as two parallel streams
 
-*Measured* (2026-11-28, logs `2026-11-28-mlp-norm`, `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on the blockwise-adaLN trunk):
-- **`Block.mlp_norm` earns its place:** bare `nn.RMSNorm(width, elementwise_affine=False)` (`arm/mlp-norm-bare`) loses `+0.00033` HO / `+0.00116` LU and collapses `w_down` stable rank (`0.035 → 0.021`); removing `mlp_norm` completely (`arm/mlp-norm-none`) trains stably (`0` non-finite grads, `+2.5%` img/s) but loses `+0.00113` HO / `+0.00166` LU (and Lunara low-band R² `0.7413 → 0.7360`). Keep `Block.mlp_norm` affine.
-- **Removing all 12 mirrored skips (`arm/no-skips`) beats `main` on both sets** (`−0.00091` HO / `−0.00022` LU at 6k annealed, ahead at every step `1k..6k`, `+1.0–2.6%` faster) because static mirrored slice skips inflated `c(t)·x_t` up to `3.33` RMS by block 19 before subtracting it back off.
-- **3 sparse `t`-conditioned bounded prologue→epilogue meta taps (`arm/sparse-meta-taps`, `embed→22, 2→18, 6→14`)** open strongly yet land behind `arm/no-skips` (`+0.00021` HO / `+0.00053` LU).
-State: ready for maintainer closure — merge `arm/no-skips` (`f6efbec`), close `mlp_norm` (keep affine) and mirrored skips (delete).
+Mirrored skips and sparse meta taps are *Decided* and removed (archive `2026-11-28-remove-mirrored-skips`).
+*Measured* (2026-11-28, log `2026-11-28-mlp-norm`, 5k + 1k anneal on blockwise adaLN): bare `nn.RMSNorm(width, elementwise_affine=False)` (`arm/mlp-norm-bare`, `+1.3–1.4%` img/s) loses `+0.00033` HO / `+0.00116` LU because one shared 768-channel RMS divisor forces slice and meta onto the same scale (collapsing `w_down` stable rank `0.035 → 0.021`); removing `mlp_norm` (`arm/mlp-norm-none`, `+2.5%` img/s, zero spikes) loses `+0.00113` HO / `+0.00166` LU because the quadratic SwiGLU write loses per-token magnitude normalization.
+*Next arms* (approved 2026-11-28, on the zero-skip trunk `2cd33bc`):
+1. **Bare `mlp_norm` + 2 scalars `[s_slice, s_meta]`** (`48` fallback params vs `18,432`): keeps meta-anchored shared RMS (preserving token-level slice abstention) while decoupling slice and meta write scales.
+2. **Pre-`w_down` bare `F.rms_norm` on the SwiGLU hidden vector** (`w_down(F.rms_norm(silu(w_gate y) * w_up y))`, zero affine params, no post-projection branch norm — unifies MLP with conv and attention, letting `w_down`'s slice and meta rows decouple natively inside Usui's ceiling).
+State: active next topic (before revisiting K3 slice/target geometry).
 
 ---
 
@@ -411,8 +412,11 @@ fixes one gain of the input on the canvas for all t, and low t wants the image k
 arms (`c_in` readout, input gains, clean estimate, and raw-start 26-curve reads) are kept in `topics/prediction-target.md`
 with their final checkpoints held until K3 closes.
 *Measured* (2026-11-28, log `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on blockwise adaLN without skips):
-`arm/k3-wiener-taps` (`k(t)·x_t` start dropping noise to 0 at `t = 1`, 3 bounded `t`-conditioned epilogue slice taps at blocks `14, 18, 22`, `c_in(t)` readout) protects `t = 0.95` (`−0.0011` HO / `−0.0005` LU vs `main`) and leads all arms on HO across `t = 0.75–0.95` (highest HO R² `0.63558`), but its 3 taps push strongly positive at low `t` (`G(t)·k(t) = 4.09×` at `t = 0.15`), losing `+0.00066` HO / `+0.00125` LU against `arm/no-skips` overall at 6k annealed. Under blockwise adaLN, each block already learns its own `t`-conditioned slice read gain (`gain_a`, `gain_m`), leaving plain `c(t)·x_t` + zero skips ahead on both sets.
-State: ready for maintainer decision — close K3 (keep `c(t)·x_t` with zero skips) or test a single pure `k(t)·x_t` + `c_in(t)` arm with zero epilogue slice taps.
+`arm/k3-wiener-taps` (`k(t)·x_t` start dropping noise to 0 at `t = 1`, 3 bounded `t`-conditioned epilogue slice taps at blocks `14, 18, 22`, `c_in(t)` readout) protects `t = 0.95` (`−0.0011` HO / `−0.0005` LU vs `main`) and leads all arms on HO across `t = 0.75–0.95` (highest HO R² `0.63558`), but its 3 taps push strongly positive at low `t` (`G(t)·k(t) = 4.09×` at `t = 0.15`), losing `+0.00066` HO / `+0.00125` LU against `arm/no-skips` overall at 6k annealed.
+Open (queued right after G12's two MLP-norm arms on the zero-skip trunk):
+- **Pure analytical `k(t)·x_t` start + `c_in(t)` readout (zero epilogue slice taps)** and/or **bounded `in_gain(t)` + `out_gain(t)` from `z`** (no skips, no epilogue taps; keeps the slice strictly inside unit-to-`≤ 1.2` RMS, avoiding the `2·x_t` low-`t` inflation of `c(t)` and the `4×` tap pileup).
+- **Target geometry & end-of-`t` learning (`t = 0.05` and `t = 0.95`):** revisit whether Ostris's `T = x_t − v` (whose magnitude doubles toward `t = 0`, RMS `1.0 → 2.24`) should be replaced or re-derived into a unit-RMS / `[-1, 1]`-friendly geometric target (or standard `x0` / velocity / unit-orthogonal `w = βx − αε` with explicit `t`-weighting) so the model does not fight slice scale at the two ends of `t`.
+State: active follow-up after G12's two MLP-norm arms.
 
 ---
 

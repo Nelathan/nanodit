@@ -57,7 +57,6 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | MLP | SwiGLU, hidden 4 × width |
 | Modulation | Blockwise bottleneck adaLN: a shared bottleneck (`SiLU`, `Linear width → 32`, RMS-normed without a gain) maps the conditioning vector to a unit-RMS `z` `[B, 32]`; a 3-D stacked parameter `ada_blocks` `[depth, 4 × width, 32]` projects `z` to each block's own four per-channel rows (mixer scale, mixer gate, MLP scale, MLP gate), per image and not per token, with no shift. Read gains are bounded in `(0, 4)` as `(1 + tanh(0.5 · scale))²` (`1` at `0`, unit slope at `0`); write gates are bounded in `(−1, 1)` as `tanh(gate)` |
 | Stream | Two parts: the slice, the first 128 channels, which the output reads, and the meta channels, the rest. A branch reads the slice raw and the meta channels as held, at unit RMS; a write adds to both, and the meta channels are normed back to unit RMS after it, so the meta part cannot grow and a write's weight against it is its gate |
-| Long skips | The stream after block i is added to the stream before block depth − 1 − i, for i below depth / 2, by two scalars: one on the slice, one on the meta channels, which are then held at unit RMS |
 | Conditioning vector | `c = MLP_t(sinusoid(t))` |
 | Output | The slice after the last block, unpatchified: no final norm, modulation or linear. The patch embed concatenates: the slice starts at the linear skip c(t)·x_t, c(t) = 2(1 − t)² / ((1 − t)² + t²), the best linear prediction of the target from x_t for unit-variance latents; a Linear 128 → width − 128 of the raw patch, held at unit RMS, fills the meta channels. |
 | Size | Parameter counts by width and depth: `scripts/count_params.py` |
@@ -88,7 +87,6 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | Blockwise adaLN bottleneck (`ada_proj`: `width → 32`) | fan-in normal weight, zero bias | Usui (weight, full space); fallback (bias) |
 | Blockwise adaLN per-block projections (`ada_blocks` `[depth, 4 × width, 32]`) | zero | Usui (full space, per-block ceiling `√(4 × width)`) |
 | Refiner gates | zero | fallback |
-| Long-skip weights | zero | fallback |
 | Branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
 
 At step 0 the zero `ada_blocks` and zero refiner gates make every block and every refiner block the exact identity (read gain `(1 + tanh(0))² = 1`, write gate `tanh(0) = 0`), so `F = c(t)·x_t`.
@@ -100,7 +98,7 @@ At step 0 the zero `ada_blocks` and zero refiner gates make every block and ever
 - Frame size: one rank fraction for every matrix (`rank_fraction = 0.1` on the trunk); matrices whose rank reaches a quarter of their shorter side (including the grouped conv `[128, 1152]` at `r = 128`, `ada_proj` `[32, width]` at `r = 32`, and `ada_blocks` `[4 × width, 32]` at `r = 32`) step in their full space with no frame. Every tracked matrix is framed on its input side (`side = "right"`).
 - Frames drawn at random when the optimizer is built (`frame_init = "random"`).
 - Linear LR warmup on both optimizers, then a constant lr (`usui_lr = 0.01`, `fallback_lr = 0.0025` on the trunk). An anneal is a short run of its own, continued from a checkpoint: Usui's lr falls by a cosine to 1e-5, the fallback's by the same factor. Short-run comparisons take 5000 constant-lr steps plus a 1000-step cooldown and are judged on the annealed score. No EMA of the weights, no merging of checkpoints.
-- Everything else (norms, biases, refiner gates, long-skip weights, null tokens/keys) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
+- Everything else (norms, biases, refiner gates, null tokens/keys) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
 - Weight gradients for subspace-tracked `Linear`s flow through Usui's `Molegrad` (no `G` formed); full-space matrices stay on standard PyTorch autograd; batches are built by gradient accumulation over micro-batches.
 - Precision: the model's parameters and activations are bf16; both optimizers write with stochastic rounding.
 

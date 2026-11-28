@@ -27,7 +27,7 @@ unverified.
 | Zero-init output projections | thread | **In design**, in another form: the adaLN gate rows are zero, so every block is the identity at init (SPEC §5) |
 | Sigmoid-gated attention output | thread | **In design** (Krea gate, SPEC §3) |
 | Untied input and output | thread | **In design**: identity patch embed, slice readout, no final norm |
-| U-Net long skips, gated | thread | **Question (G12)**: trunk carries 12 mirrored skips (to be removed); speedrun uses sparse layer taps (`2–3`, max `6`) reflecting three depth phases — prologue, work, epilogue — paired with bounded input taps (K3) |
+| U-Net long skips, gated | thread | **Closed / Not wanted** (archive `2026-11-28-remove-mirrored-skips`): zero skips beat both 12 mirrored skips and 3 sparse `t`-conditioned prologue→epilogue meta taps on blockwise adaLN (`log/2026-11-28-skips-and-k3-taps.md`) |
 | Value embeddings: the token embedding mixed into the attention values | recalled | **Question**: M3 |
 | A gated re-injection of an input embedding every few blocks (the thread's source for t re-injection) | thread | **Question**: J1 (c), M3 |
 | ReLU² MLP instead of SwiGLU | thread | **Question**: F6 |
