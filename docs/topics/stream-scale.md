@@ -1,6 +1,6 @@
 # The stream's scale: two workspaces, one read, and what each write is worth
 
-Topic doc for PLAN G11. Related: G3 (the common mode, a part of the growth), J7 (tanh on the gates), the linear skip (what the
+Topic doc for PLAN G11 (*Closed* 2026-11-28: archives `2026-11-22-a5-held-stream-and-linear-skip`, `2026-11-24-long-skip-scalars`, `2026-11-28-blockwise-adaln`; skip replacement continues under PLAN G12). Related: G3 (the common mode, a part of the growth), J7 (closed with G11), the linear skip (what the
 trunk can still read of x_t; archive 2026-11-22-a5-held-stream-and-linear-skip), Group M and `topics/residual-lanes.md` (the stream as lanes). Measured numbers go to
 `log/`, closures to `archive/`.
 

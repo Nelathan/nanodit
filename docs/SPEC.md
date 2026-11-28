@@ -55,7 +55,7 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | Output gate | Krea-style sigmoid gate on the attention output: `o = attn(·) ⊙ σ(W_g h)` |
 | Position | 2D axial RoPE on the first quarter of the frequencies per axis, the rest position-free; the convs carry local position |
 | MLP | SwiGLU, hidden 4 × width |
-| Modulation | adaLN-single (PixArt): one shared projection without bias from the conditioning vector to every block's four scale/gate vectors (mixer, MLP), plus a learned 4×width table per block; per image, not per token. No shift: a branch reads the stream's read times `(1 + scale)` |
+| Modulation | Blockwise bottleneck adaLN: a shared bottleneck (`SiLU`, `Linear width → 32`, RMS-normed without a gain) maps the conditioning vector to a unit-RMS `z` `[B, 32]`; a 3-D stacked parameter `ada_blocks` `[depth, 4 × width, 32]` projects `z` to each block's own four per-channel rows (mixer scale, mixer gate, MLP scale, MLP gate), per image and not per token, with no shift. Read gains are bounded in `(0, 4)` as `(1 + tanh(0.5 · scale))²` (`1` at `0`, unit slope at `0`); write gates are bounded in `(−1, 1)` as `tanh(gate)` |
 | Stream | Two parts: the slice, the first 128 channels, which the output reads, and the meta channels, the rest. A branch reads the slice raw and the meta channels as held, at unit RMS; a write adds to both, and the meta channels are normed back to unit RMS after it, so the meta part cannot grow and a write's weight against it is its gate |
 | Long skips | The stream after block i is added to the stream before block depth − 1 − i, for i below depth / 2, by two scalars: one on the slice, one on the meta channels, which are then held at unit RMS |
 | Conditioning vector | `c = MLP_t(sinusoid(t))` |
@@ -85,21 +85,22 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | Sigmoid gate projection | fan-in normal (σ ≈ 0.5 at start) | Usui |
 | Attention out-proj | fan-in normal | Usui |
 | SwiGLU up / gate / down | fan-in normal | Usui |
-| adaLN **scale and gate** rows (shared projection and per-block table) | zero | Usui, with the shared projection; tables on the fallback |
+| Blockwise adaLN bottleneck (`ada_proj`: `width → 32`) | fan-in normal weight, zero bias | Usui (weight, full space); fallback (bias) |
+| Blockwise adaLN per-block projections (`ada_blocks` `[depth, 4 × width, 32]`) | zero | Usui (full space, per-block ceiling `√(4 × width)`) |
 | Refiner gates | zero | fallback |
 | Long-skip weights | zero | fallback |
 | Branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
 
-At step 0 the zero scale and gate rows make every block and every refiner block the exact identity (`1 + scale = 1`, `gate = 0`), so `F = c(t)·x_t`.
+At step 0 the zero `ada_blocks` and zero refiner gates make every block and every refiner block the exact identity (read gain `(1 + tanh(0))² = 1`, write gate `tanh(0) = 0`), so `F = c(t)·x_t`.
 
 ## 6. Optimizer: UsuiTrack
 
-- Every 2-D `Linear` weight and every grouped conv's 3-D stacked kernel (`[width // 128, 128, 128 × 9]`) trains on `UsuiTrack` with `step_rule = "fixed"` (shape-sized spectral step, moving zero-initialized matrices from step 1) and no weight decay.
-- Param groups are partitioned by `fan_out` (`param.shape[-2]`) with absolute Frobenius ceiling `norm_bounds = (None, √fan_out)` per matrix (per `[128, 1152]` group slice on the conv stack), with no floor.
-- Frame size: one rank fraction for every matrix (`rank_fraction = 0.1` on the trunk); matrices whose rank reaches a quarter of their shorter side (including the grouped conv `[128, 1152]`, `r = 128`) step in their full space with no frame. Every tracked matrix is framed on its input side (`side = "right"`).
+- Every 2-D `Linear` weight and every 3-D stacked linear/conv map (each grouped conv kernel `[width // 128, 128, 128 × 9]` and `ada_blocks` `[depth, 4 × width, 32]`) trains on `UsuiTrack` with `step_rule = "fixed"` (shape-sized spectral step, moving zero-initialized matrices from step 1) and no weight decay.
+- Param groups are partitioned by `fan_out` (`param.shape[-2]`) with absolute Frobenius ceiling `norm_bounds = (None, √fan_out)` per matrix slice (`√128` per conv group slice, `√(4 × width)` per block slice of `ada_blocks`), with no floor.
+- Frame size: one rank fraction for every matrix (`rank_fraction = 0.1` on the trunk); matrices whose rank reaches a quarter of their shorter side (including the grouped conv `[128, 1152]` at `r = 128`, `ada_proj` `[32, width]` at `r = 32`, and `ada_blocks` `[4 × width, 32]` at `r = 32`) step in their full space with no frame. Every tracked matrix is framed on its input side (`side = "right"`).
 - Frames drawn at random when the optimizer is built (`frame_init = "random"`).
 - Linear LR warmup on both optimizers, then a constant lr (`usui_lr = 0.01`, `fallback_lr = 0.0025` on the trunk). An anneal is a short run of its own, continued from a checkpoint: Usui's lr falls by a cosine to 1e-5, the fallback's by the same factor. Short-run comparisons take 5000 constant-lr steps plus a 1000-step cooldown and are judged on the annealed score. No EMA of the weights, no merging of checkpoints.
-- Everything else (norms, biases, refiner gates, long-skip weights, null tokens/keys, adaLN tables) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
+- Everything else (norms, biases, refiner gates, long-skip weights, null tokens/keys) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
 - Weight gradients for subspace-tracked `Linear`s flow through Usui's `Molegrad` (no `G` formed); full-space matrices stay on standard PyTorch autograd; batches are built by gradient accumulation over micro-batches.
 - Precision: the model's parameters and activations are bf16; both optimizers write with stochastic rounding.
 

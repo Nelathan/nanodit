@@ -57,6 +57,11 @@ What each source establishes for this project.
   layers' outputs with a learned query per layer (Full) or over block sums (Block); PreNorm dilution as the motive;
   costs and ablations on MoE language models. `topics/stream-scale.md`.
 - **CPVT** (conditional positional encoding) and **SANA** (Mix-FFN with depthwise conv, linear attention).
+- **Heidari, Arefin, Rish, and Rabusseau, "CP-MLPs: A Tensor-Rank Theory of Tied and Untied MLP Blocks"**, NeurIPS 2026,
+  arXiv 2611.13647. Tensor-rank analysis of tied (`ReLU²`) vs untied (`ReGLU`, `SwiGLU`) MLP blocks: on quadratic
+  interactions like `x² − y² = (x + y)(x − y)`, one untied unit replaces two tied units (at `2×` input weights, so
+  width savings are not automatically parameter savings), with larger exact gaps at cubic and higher degrees. PLAN F6,
+  `topics/speedrun-ports.md`.
 
 ## Data
 

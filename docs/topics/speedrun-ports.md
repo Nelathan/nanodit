@@ -27,7 +27,7 @@ unverified.
 | Zero-init output projections | thread | **In design**, in another form: the adaLN gate rows are zero, so every block is the identity at init (SPEC §5) |
 | Sigmoid-gated attention output | thread | **In design** (Krea gate, SPEC §3) |
 | Untied input and output | thread | **In design**: identity patch embed, slice readout, no final norm |
-| U-Net long skips, gated | thread | **In design**: twelve mirrored long skips, two scalars each (SPEC §3) |
+| U-Net long skips, gated | thread | **Question (G12)**: trunk carries 12 mirrored skips (to be removed); speedrun uses sparse layer taps (`2–3`, max `6`) reflecting three depth phases — prologue, work, epilogue — paired with bounded input taps (K3) |
 | Value embeddings: the token embedding mixed into the attention values | recalled | **Question**: M3 |
 | A gated re-injection of an input embedding every few blocks (the thread's source for t re-injection) | thread | **Question**: J1 (c), M3 |
 | ReLU² MLP instead of SwiGLU | thread | **Question**: F6 |
@@ -71,11 +71,21 @@ parameters per block, the gate adaLN-modulated and the write sandwich-normed (SP
 - *Zero-init.* nanochat zero-inits `c_proj`; here the adaLN gate rows are zero instead (SPEC §5), so `w_down` keeps
   its init and the block is still the identity at step 0.
 
-**Arms**, each against the reference at the agreed length, read on loss, loss by t and img/s:
+**CP-MLPs theory (`arXiv:2611.13647`, Heidari, Arefin, Rish, Rabusseau — NeurIPS 2026):**
+- Uses tensor rank to compare tied (`ReLU²`, one input projection squared) vs untied (`ReGLU`, `SwiGLU`, separate gate
+  and value input projections) MLP blocks.
+- Core quadratic example: `x² − y² = (x + y)(x − y)` (and similarly XOR / `x₁ x₂ = ¼[(x₁ + x₂)² − (x₁ − x₂)²]`). One
+  untied bilinear/GLU unit represents an indefinite quadratic interaction directly, whereas tied square units need two.
+- **Parameter caveat:** halving width costs `2×` input weights per unit (`3` matrices vs `2`), so a width saving is not
+  automatically a parameter saving — matching parameters (`6×` ReLU² vs `4×` SwiGLU) vs matching width (`4×` ReLU²)
+  answer different questions. Higher-degree interactions (e.g. cubic) show much larger exact rank gaps (up to `10×`),
+  though whether trained models rely on such high-degree terms remains open.
+
+**Arms**, each against the reference at the agreed length, read on annealed loss, loss by t and img/s:
 - ReLU² at hidden 6 × (equal parameters).
 - ReLU² at hidden 4 × (nanochat's shape, fewer parameters: a speed-per-quality read).
 - SiTU-GLU (MOSS-Image, β·tanh(x/β) on the pre-activations), only if spikes return; the sandwich norm removed the
   ones seen before it (G8).
 
-Open for the discussion: whether the MLP's gating (SwiGLU's product) matters for a block that writes a continuous
-correction, which is what ReLU² removes.
+Open for the discussion: whether the MLP's untied gating (SwiGLU's product) pays for its extra matrix in a block that
+writes a continuous correction, which is what ReLU² removes.

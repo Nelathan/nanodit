@@ -18,6 +18,8 @@ what would improve it, and bring it: a candidate with its reason and the run tha
 to try next, a disagreement with the evidence behind it. Propose the next arm before being asked for it. The
 maintainer decides; the proposals are part of the work.
 
+- **One topic at a time.** Work strictly one topic at a time until closed; park new ideas in `docs/PLAN.md` instead
+  of splitting attention across parallel quests.
 - Implement what SPEC says. A deviation, however small, is a design change: stop and bring it with the facts that
   decide it. Do not improve the design silently, and do not write an experiment's winner into SPEC yourself.
 - **Argue design by mechanism first.** Before defending or rejecting any piece by a loss delta or last-gen precedent
@@ -84,8 +86,8 @@ How to write them:
 - Impersonal and in the present tense. No names, no "I", no account of who said what or when a session happened.
   What matters about a statement is its status, so mark that: *Decided*, *Measured*, *Hypothesis*, *Not wanted*.
   A date belongs on a measurement and on a decision, nowhere else.
-- A number cites a script in `scripts/` or a run directory. A result from a script that was not kept is not a fact;
-  commit the script or do not record the number.
+- A number cites a script in `scripts/` or a run directory. Reusable probes live in `scripts/`; one-off checkpoint
+  reads cite the checkpoint and exact formula, or commit a script when reused.
 - One seed is one seed. Say how large a difference the comparison can resolve when a decision hangs on it.
 - Do not narrate. A log note has what ran, the table and the read; it does not have the order things were tried in.
 - When code or a config is removed, fix the references to it in the same commit.

@@ -90,7 +90,23 @@ Which attention types go in which layers once the 3/4 conv pattern stays, and wh
 block) as self only, self then cross, self and cross in parallel into one meta-only `out`, or cross in a different slot than self.
 Needs a layer notation in the config and a merged model that carries conv, GQA, partial RoPE and cross attention together.
 
-## Base for the next arms
+## Open — Conv block redesign (PLAN G10, 2026-11-28)
+
+The 3×3 grouped conv (`CONV_GROUP = 128`, stored as 3-D `[6, 128, 1152]` on full-rank Usui) sits in 3/4 of the blocks
+with LFM2's `out(c * rms_norm(conv(b * v)))` formula. Open directions once K3 + skips/taps close:
+
+1. **Formula & linear budget:** revisit the observed gain of `out(c * rms_norm(read))` (where `c` is un-normed),
+   check whether a linear projection can be shaved off, and sweep `CONV_GROUP` (`32, 64, 128`) at 24 blocks now that
+   full-rank Usui gives identical `1.000 × lr` step scale at every group size (normalized stable rank at `G = 128` is
+   `0.35–0.45`, i.e. 45–58 effective directions per group).
+2. **Multi-head topic-matched sender × receiver local conv:** instead of one flat 768-d `B`/`C` filter, split each
+   token's local interface into `64`-d or `128`-d heads (e.g. 12 topics per patch: 12 topics a patch advertises to
+   neighbors as sender/key `B`, and 12 topics it asks from neighbors as receiver/query `C`, matched per topic across
+   the 3×3 grid, aligning with `CONV_GROUP = 64` or `128`). Once validated, test **GQA-style head sharing**: share
+   sender (`B`) and value (`V`) across `4` or `6` of the `12` heads while keeping receiver (`C`) unshared ("tokens have
+   more questions than identity", mirroring why GQA shares K/V but never Q).
+
+## Base for the next arms (historical 2026-11-06 ledger)
 
 Conv in 3/4 of the blocks, pooled-only (`128_d768x12_conv4_3k`, 1.4884 at 3000), branch `conv-meta`: it is the layout going forward, and the
 attention ablations only mean something where attention is. Cross attention rejoins after its own longer test.

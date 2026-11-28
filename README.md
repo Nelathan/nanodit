@@ -11,7 +11,7 @@ seed each.
   **EmbeddingGemma 2**'s 512-d token states after a two-block caption refiner
 - **Blocks:** three gated short-conv blocks (LFM2's) for every joint-attention block; a concatenating patch embed and
   a slice read-out, so the residual stream carries the working latent
-- **Optimizer:** **UsuiTrack** (`step_rule="fixed"`, per-role `√fan_out` Frobenius norm ceilings) on all Linear and grouped-conv matrices; `StochasticAdamW` on the rest
+- **Optimizer:** **UsuiTrack** (`step_rule="fixed"`, `√fan_out` Frobenius norm ceilings) on all Linear weights, grouped-conv kernels, and blockwise adaLN projections (`ada_blocks`); `StochasticAdamW` on the rest
 - **Framework:** pure PyTorch, bf16 parameters, single GPU, no trainer framework
 
 It is a research log as much as a codebase: every design choice is in `docs/SPEC.md`, every number behind it in
@@ -66,7 +66,8 @@ stream carries the latent itself.
   (zero gates), so the untrained model starts at the best linear prediction `c(t)·x_t`.
 - **Blocks.** A period of four repeats six times: conv, conv, attention, conv. Each block is a mixer (across tokens)
   then a SwiGLU MLP (per token), each reading the split stream scaled per image by the timestep and written back
-  through a per-image gate (adaLN-single, PixArt's: one projection shared by all blocks plus a small table per block).
+  through a per-image gate (blockwise bottleneck adaLN: a shared 32-d bottleneck from the timestep MLP feeding one
+  Usui-bounded projection per block, with bounded read gains in `(0, 4)` and `tanh` write gates in `(−1, 1)`).
   Each branch is normed before it writes, so a small read makes a small write: the MLP's output passes an RMS norm
   before its gate (sandwich norm), the conv's norm is on its read and attention's is per head.
   The conditioning vector is the timestep alone; there is no shift, only scale and gate.
@@ -84,9 +85,9 @@ stream carries the latent itself.
   caption, and 10 % of training captions, are replaced by learned null tokens, which makes classifier-free guidance
   possible at sampling.
 - **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack (`step_rule="fixed"`,
-  `√fan_out` norm ceilings) trains every Linear matrix and every grouped conv kernel (in full space); everything else
-  trains with `StochasticAdamW`. The design in full, with every init and every choice, is `docs/SPEC.md`; why each
-  piece is there is in `docs/archive/`.
+  `√fan_out` norm ceilings) trains every Linear matrix, every grouped conv kernel (in full space), and the blockwise
+  adaLN stack (`ada_blocks`, in full space); everything else trains with `StochasticAdamW`. The design in full, with
+  every init and every choice, is `docs/SPEC.md`; why each piece is there is in `docs/archive/`.
 
 ## Layout
 

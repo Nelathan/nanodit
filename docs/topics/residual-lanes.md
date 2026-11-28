@@ -1,6 +1,6 @@
 # The residual stream as lanes: who writes where, long skips, re-injection
 
-Topic doc for PLAN Group M (M1–M3). Opened 2026-11-17 from `references/handover-2026-11-12-residual-gating.md` §3.1
+Topic doc for PLAN Group M. Opened 2026-11-17 from `references/handover-2026-11-12-residual-gating.md` §3.1
 and §5 (the two-stream reading, SimpleHC) and `references/gemini-thread-adaln-and-architecture.md` (scratchpads, U-Net
 skips). Related: G3 (the common mode, register tokens), G10 (the conv block), `topics/block-design.md`. Measured
 numbers go to `log/`, closures to `archive/`.
@@ -82,6 +82,19 @@ the one measured hint, from a conv block.
 
 Interactions: M1 (per-token gates on the slice writes) is the soft form of the same question; the linear skip (SPEC §3) is where
 x_t is carried forward. Settle: one arm against the reference.
+
+## M6. Latent feedback (multi-pass recurrent meta state)
+
+*Proposal (2026-11-28).* Instead of a single forward pass per training image, run at least two passes with three losses:
+
+1. Flow MSE after pass 1.
+2. Flow MSE after pass 2.
+3. Alignment loss pulling `patch_embed` toward the final meta output (`last_meta → Linear → next_pass_meta` replacing
+   `patch_embed` on pass 2), so pass 1's initial meta state approximates what a deeper pass produces while pass 2
+   refines from the live meta state.
+
+Interacts with conditioning `patch_embed` on `t` and a pooled prompt vector (J8), so the initial meta state starts
+informed by both noise level and caption. Parked behind K3 / G12 / G10.
 
 ## Background
 

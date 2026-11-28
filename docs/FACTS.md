@@ -36,18 +36,17 @@ entry points to where its evidence lives. The measurements that stood here befor
   scale, and nothing in the loss holds their size: without the hold after every write it grows with depth, partly as
   a per-image common mode (log 2026-11-21-stream-scale). Under the hold a write's weight against the meta part is its
   gate.
-- The adaLN gates are large on the meta channels and small on the slice; the size is in the per-block tables. The
-  branch norms cap a write before its gate, not the gate, and the tables are outside the norm ceiling, so nothing
-  bounds the gates. A bound on them is not the identity (logs 2026-11-21-gate-sizes, 2026-11-21-stream-scale).
+- Unbounded adaLN gates grow large on the meta channels while staying small on the slice; the branch norms cap a write
+  before its gate, not the gate itself (logs 2026-11-21-gate-sizes, 2026-11-21-stream-scale). On blockwise bottleneck
+  adaLN (`SPEC §3`), bounding read gains to `(1 + tanh(0.5·scale))² ∈ (0, 4)` and write gates to `tanh(gate) ∈ (−1, 1)`
+  with additive held meta prevents gate blowup and keeps coefficient 1 on the prior meta state instead of damping it via
+  `(1 − α²) → 0` (log 2026-11-28-tables-replacement).
 - Averaging signed zero-init gates across channels cancels to near zero because each channel's writer row sign is
   arbitrary at init; read write-gate uniformity on unsigned `|gate|`, not signed `gate` (log
   2026-11-28-tables-replacement).
 - Shared `ada.1` plus static per-block `table` cannot represent depth-dependent `t`-curves (early blocks read the raw
-  `c(t)·x_t` slice while late blocks read an already-formed prediction). Per-block Usui-bounded bottleneck projections
-  give each block its own `t`-curve without unbounded AdamW tables; without a bound on the resulting read scales and
-  gates, per-block modulation drives `|gate|` well past 1 and hurts training, while bounded read gains and `tanh` gates
-  with additive held meta prevent gate blowup and keep coefficient 1 on the prior meta state instead of damping it via
-  `(1 − α²) → 0` (log 2026-11-28-tables-replacement).
+  `c(t)·x_t` slice while late blocks read an already-formed prediction); blockwise bottleneck projections give each block
+  its own `t`-curve under Usui norm bounds without unbounded AdamW tables (archive 2026-11-28-blockwise-adaln).
 - A read normed over all channels lets a growing meta part drown the slice, x_t and the prediction so far; the read
   takes the stream as held, the slice raw and the meta channels at unit RMS. A probe of the stream reads slice and meta apart
   (`scripts/probe_stream.py`).
@@ -55,8 +54,8 @@ entry points to where its evidence lives. The measurements that stood here befor
   a bound on them is for. Read such an arm on the probes as well as on loss (log
   2026-11-21-conv-kernel-and-tanh-gates).
 - Behind the zero gates every block starts as the identity and every upstream gradient is zero: on the first step
-  of the Usui matrices only `ada.1.weight` moves, the patch embed and the blocks follow as the gates open, and a frame fitted to the first
-  gradient has nothing to fit (SPEC §5, §6).
+  of the Usui matrices only `ada_blocks` moves; `ada_proj`, the patch embed, and the blocks follow as the gates open,
+  and a frame fitted to the first gradient has nothing to fit (SPEC §5, §6).
 - On CUDA, Usui moves a matrix whose gradient is zero by a small relative amount on its first step; on the CPU the move
   is exactly zero. A test of "nothing moved" holds to a tolerance on CUDA.
 - Usui's `grad_capture` under Molegrad is a probed estimate and can read above 1: comparable across runs and steps,

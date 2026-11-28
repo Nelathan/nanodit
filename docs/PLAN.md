@@ -167,8 +167,11 @@ is not read. Settle: read it and sort every record into the ledger.
 
 ### F6. Which MLP activation?
 
-SwiGLU at 4 × width (SPEC §3) against ReLU² at equal parameters, and a pre-activation-capped SwiGLU (MOSS-Image's
-SiTU-GLU). In `topics/speedrun-ports.md`. Settle: one arm each, read on loss and img/s.
+SwiGLU at 4 × width (SPEC §3) against ReLU² at equal parameters (`6 ×` hidden) and smaller width (`4 ×`), and
+pre-activation-capped SwiGLU (SiTU-GLU). Grounded in CP-MLPs (`arXiv:2611.13647`, `topics/speedrun-ports.md`): untied
+bilinear/GLU units halve required width on quadratic interactions like `x² − y² = (x + y)(x − y)` at `2×` input weights,
+so width-matched and param-matched comparisons separate expressivity from parameter budget. Settle: arms after K3 +
+skips/taps close, read on annealed loss and img/s.
 
 ---
 
@@ -249,50 +252,31 @@ Open:
   them at half the width against the conv over groups of 128, read on loss and throughput. State: proposed, no arm.
 - **Padding.** The conv zero-pads at the grid's border. Replicate or reflect padding avoids a constant 0 around the
   edge. Read at 256 px and on the unseen grid, where border effects would show.
-- **Conv formula and group size at 24 blocks under full-rank Usui.** The 8-block group-size sweep (`1, 8, 16, 32, 64, 128`,
-  logs `2026-11-24-conv-groups`, `2026-11-24-conv-groups-128-and-kernels`) trained `conv.weight` under unbounded AdamW
-  at fixed `fallback_lr`, confounding group size with an 11.3× relative-step sweep (`0.75%` to `8.5%` of init std) and
-  norm drift behind `F.rms_norm`; at 24 blocks `a6-base-6k` did not carry the 8-block gain (`−0.0001 / +0.0008` against
-  a5 at `−4.8%` throughput). The conv kernel now trains on full-rank Usui (same `1.000 × lr` spectral and relative step
-  at every `CONV_GROUP`), and its normalized stable rank at `G = 128` (`0.35–0.45`, i.e. 45–58 effective singular
-  directions per group) points toward `G = 32–64`. Settle: revisit the conv formula (`out(c * rms_norm(read))` with
-  un-normed `c`) and sweep `CONV_GROUP` (`32, 64, 128`) at 24 blocks after tables replacement, read on annealed loss,
-  directional features, and throughput. State: open, waits on tables replacement.
+- **Conv formula, group size, and multi-head topic-matched conv at 24 blocks under full-rank Usui.** The 8-block
+  group-size sweep (`1, 8, 16, 32, 64, 128`, logs `2026-11-24-conv-groups`, `2026-11-24-conv-groups-128-and-kernels`)
+  trained `conv.weight` under unbounded AdamW at fixed `fallback_lr`, confounding group size with an 11.3× relative-step
+  sweep (`0.75%` to `8.5%` of init std) and norm drift behind `F.rms_norm`; at 24 blocks `a6-base-6k` did not carry the
+  8-block gain (`−0.0001 / +0.0008` against a5 at `−4.8%` throughput). The conv kernel now trains on full-rank Usui
+  (same `1.000 × lr` spectral and relative step at every `CONV_GROUP`), and its normalized stable rank at `G = 128`
+  (`0.35–0.45`, i.e. 45–58 effective singular directions per group) points toward `G = 32–64`. Open directions
+  (`topics/block-design.md`):
+  1. Revisit the conv formula (`out(c * rms_norm(read))`, observed gain, whether a linear can be shaved off) and sweep
+     `CONV_GROUP` (`32, 64, 128`) at 24 blocks.
+  2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
+     `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
+     matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
+     sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
+     than identity").
+  State: open, queued after K3 + skips/taps.
 
-### G11. The stream's scale
+### G12. Replacing mirrored skips with sparse speedrun taps (and checking `mlp_norm`)
 
-Its own topic doc: `topics/stream-scale.md` (the two workspaces, dilution and drowning, the split read, a held meta
-stream with long skips, the tables; attention over depth not wanted for its cost). *Measured* (log
-2026-11-22-stream-arms): holding the meta channels gains in mid-t; long skips add in mid-t, unresolved overall; the
-linear skip adds on top at low t; the tables removed on the old stream cost. *Measured* (log
-2026-11-22-tables-on-held-stream): on held meta with long skips removing the tables costs about what it did on the old
-stream, in mid-t, and per-block scalar write gates in their place cost more; with the linear skip they cost the same
-in mid-t (log 2026-11-22-scalar-gates-linear-skip), each scalar below the tables' meta gate in the same write. A slice
-and a meta gate per write take back a quarter to a third of it (log 2026-11-22-split-gates); the conv mixers' meta gates stay
-below the tables'. *Measured* (log 2026-11-22-modulation-parts-write-scales): the
-tables vary by block and channel, little by t, and one scalar per block carries almost none of their gates' block
-part; under the scalar gates Usui's step follows each writer row's scale demand and none persists; every matrix sits on
-its norm bound. *Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-linear-skip): the held meta stream
-with long skips is a5's. *Measured* (log 2026-11-28-tables-replacement, `5k + 1k` cooldown at `usui_lr = 0.01`): scalar per-block replacements
-still crater in mid-`t` (`arm/simple-tables-v2` `+0.0131 / +0.0118`; `arm/tables-tread-ema` `+0.0091 / +0.0074`), while
-replacing shared `ada.1` + all 24 unbounded `block.table`s with a per-block Usui-bounded bottleneck (`ada_proj`
-`768 → 32` + `rms_norm` → 3-D full-rank Usui `ada_blocks` `[24, 3072, 32]`, `−49k` net params, zero `table`) wins
-decisively: raw `1 + s` + additive writes (`arm/perblock-ada-raw`) gains `−0.0046 / −0.0050` but drives `|gate|` to
-`5–7`; adding bounded read gains `(1 + tanh(0.5·s))² ∈ (0, 4)` and `tanh` gates with additive held meta
-(`arm/perblock-ada-tanh`) reaches `−0.0077 / −0.0088` (ahead in all 10 `t` bins and all three frequency bands, `+0.4–1.3 %`
-throughput) and beats the `(1 − α²)` EMA meta residual (`arm/perblock-ada-ema`, `−0.0076 / −0.0073`) on Lunara 256 px
-high-`t` and low-frequency R². State: candidate `arm/perblock-ada-tanh` ready for maintainer decision on closing G11
-(and J7) and merging into `main`. *Measured* (log
-2026-11-24-skip-scalars-chain): a chain of three skips around thirds costs in mid t. *Decided* (2026-11-24, archive
-2026-11-24-long-skip-scalars): each long skip adds the early stream by a slice and a meta scalar. *Measured* (log
-2026-11-24-x0-skip): skips from the input into every block in their place are level, costing 6 % of throughput; their
-last three blocks subtract the input slice, as the outermost mirrored skips do.
-
-### G12. Taps at the last residual points in place of the mirrored skips
-
-Whether the mirrored long skips are better replaced by taps that carry earlier residual points, slice and meta, into
-the last blocks. The mirrored skips go only once a replacement is designed and tested. State: no design yet; waits
-for K3, whose input gains change what the skips carry.
+The 12 mirrored U-Net skips (including the degenerate `11 → 12` adjacent meta skip, `FACTS.md`) are slated for removal
+in favor of sparse modded-nanogpt speedrun-style taps (`2–3` taps, max `6`, never a per-layer garden), reflecting three
+depth phases: prologue → work → epilogue (for readout/loss). Coupled with K3's bounded/convex `t`-dependent input taps
+so the workspace can be transformed aggressively while staying aligned with the input. Also check whether `mlp_norm`
+(18,432 unbounded AdamW affine weights, or the sandwich norm itself) is still needed under Usui `√fan_out` bounds +
+bounded blockwise adaLN. State: active next topic alongside K3.
 
 ---
 
@@ -382,27 +366,16 @@ baseline and that t as tokens fell behind at 512 and 1024 px (`topics/conditioni
 Krea 2 is said to fuse several layers of its text encoder; the token states here are EmbeddingGemma 2's last hidden
 state. Needs a re-encode. Settle: read Krea 2's report and code first. State: hypothesis.
 
-### J7. tanh on the adaLN gates
-
-Lumina 2 and Z-Image bound each gate with a tanh (diffusers code; `topics/conditioning.md`); here the gates are
-linear. Lumina-Next, where it comes from, adds it "to prevent extremely large modulation values from contributing to
-the residual branch" (arXiv 2406.18583 §2.1), with no ablation. Here Usui holds the shared projection inside its
-init-norm ball; only the per-block tables (fallback) are unbounded. *Hypothesis*: the bound matters only where a
-gate grows, which loss may not show. Settle: one arm on a4, read on loss and on the gates' size over training.
-*Measured* (log 2026-11-21-gate-sizes): after one pass the gates grow with depth, through the per-block tables; in
-the last blocks most exceed 1, so a tanh bends them. *Measured* (log 2026-11-21-conv-kernel-and-tanh-gates): level
-at 6000 steps, where few gates exceed 1 yet. *Measured* (log 2026-11-28-tables-replacement): on per-block bottleneck adaLN, unbounded raw gates grow to `5–7`
-(20–42 % of channels `> 1`) by step 6000 and hurt constant-lr and annealed loss; bounding read gains to
-`(1 + tanh(0.5·s))²` and write gates with `tanh` (`arm/perblock-ada-tanh`) gains `−0.0031 / −0.0038` over raw. State:
-proposed as superseded by G11 (`arm/perblock-ada-tanh`).
-
 ### J8. The prompt into the conv part
 
 Only attention reads the caption, and attention is six of the 24 blocks; the convs and MLPs see the prompt only
-through the stream. Candidates: the caption into the patch embed (the stream starts with it), or a read of it
-parallel to the conv. Into the conv or the MLP directly would put a per-image term inside a per-token mixer. Settle:
-one arm per candidate at 6000 steps against the trunk on main, read on loss and on the caption gap
-(`scripts/probe_caption_use.py`). State: open, no design.
+through the stream. Candidates:
+- Caption into the patch embed (alongside `t`, so the stream starts conditioned on both; interacts with M6).
+- **Pooled refined prompt into conv:** project and pool the refined caption tokens (as EmbeddingGemma pools its
+  embedding) and add into conv (e.g. the center tap, if self-mixing acts as an attention sink). To stay FLOP-cheap, use
+  a smaller projection width or share the projection across the three convs in each four-block period.
+Settle: one arm per candidate at `5k + 1k` against the trunk on `main`, read on annealed loss and on the caption gap
+(`scripts/probe_caption_use.py`). State: open, no design yet.
 
 ---
 
@@ -435,16 +408,13 @@ nearly pure noise in the raw read. *Measured* (log 2026-11-25-c-in-capped): the 
 reference at the top of t, with half the low-t gain and behind by about 0.003 in t 0.2–0.5. c_in and skip-writes are level
 with main's c(t) start overall, the capped start behind. Not run: a slice starting empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
 *Hypothesis* (topic, K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit scale at every t; every start
-fixes one gain of the input on the canvas for all t, and low t wants the image kept, high t the noise off. Next arms,
-against a reference on the trunk's current model: the slice starting at `c_in·x_t` with `F = c(t)·x_t +
-c_in(t)·(slice − c_in·x_t)`, then on it the input added into the slice before the attention blocks with gains
-`g_i(t)` from zero. Read: loss by t on both sets, the learned `g_i(t)`, `scripts/probe_slice_read.py`. The final
-checkpoint of each arm is kept until this question closes.
-State: paused behind the optimizer upgrade and tables replacement (both change channel/read gains; K3 checkpoints kept
-until closed). Read so far: read-out, input-gains, clean-estimate, and the 26 curves on raw start without skips (topic,
-K3; logs 2026-11-25-raw-no-skips, 2026-11-25-raw-input-curves). When resuming: protect t 0.95 (do not harm high t);
-consider separating read-side gain / convex slice blend from the residual accumulator, and check whether conv's un-normed
-`c` in `out(c * rms_norm(read))` (`model.py`) was amplifying the 14.5× low-t canvas.
+fixes one gain of the input on the canvas for all t, and low t wants the image kept, high t the noise off. Prior a6
+arms (`c_in` readout, input gains, clean estimate, and raw-start 26-curve reads) are kept in `topics/prediction-target.md`
+with their final checkpoints held until K3 closes.
+State: active next topic (with G12) on the blockwise-adaLN trunk (`main` `e29f7d8`). Next: remove the 12 mirrored skips
+first to measure their residual value under blockwise adaLN, then test sparse bounded/convex `t`-dependent input taps
+(`2–3` taps, max `6`, protecting `t = 0.95` and keeping slice magnitude bounded) plus sparse prologue → epilogue layer
+taps.
 
 ---
 
@@ -499,3 +469,10 @@ learned lane mixing. Open: whether that keeps the activations bounded. HC with a
 matrix compounds its gain over depth; mHC bounds it by Sinkhorn and SimpleHC finds identity mixing as good
 (`topics/residual-lanes.md`, Background). Lanes of unequal width need a projection in the mixing, which no
 source here has. State: proposed, no arm.
+
+### M6. Latent feedback (multi-pass recurrent meta state)
+
+Train with at least two forward passes per image and three losses: flow MSE after pass 1, flow MSE after pass 2, and an
+alignment loss pulling `patch_embed` toward the final meta output (`last_meta → Linear → next_pass_meta` replacing
+`patch_embed` on pass 2). Interacts with feeding `t` and a pooled prompt vector into `patch_embed` (J8). Recorded in
+`topics/residual-lanes.md`. State: proposed, parked.
