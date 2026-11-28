@@ -15,6 +15,5 @@ t = torch.linspace(0.02, 0.98, 16)
 scale_rows = [r for r in range(N_MOD) if r not in GATE_ROWS]
 with torch.no_grad():
     c = model.time_mlp(timestep_sinusoid(t))
-    mod = model.ada(c).view(-1, N_MOD, model.width)
-    block = mod[:, scale_rows] + model.blocks[0].table[scale_rows]
-    print(f"c std {c.std():.3f}; block 0 scale std {block.std():.3f}")
+    mod = model.modulation(t)
+    print(f"c std {c.std():.3f}; block 0 scale std {mod[:, 0, scale_rows].std():.3f}")

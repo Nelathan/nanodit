@@ -15,7 +15,7 @@ from conftest import PAIR, needs_cuda, open_gates
 from test_data import bf16_bytes, shuffle_module, write_shard
 from nanodit import data
 from nanodit.data import pad_sequences
-from nanodit.model import MIXERS, DiT, GATE_ROWS, NULL_TOKENS, SEQ_DIM, Prompt
+from nanodit.model import MIXERS, DiT, NULL_TOKENS, SEQ_DIM, Prompt
 from nanodit.objective import flow_loss as real_flow_loss
 from nanodit.objective import band_energy, noisy, per_sample_loss, target
 from nanodit.optim import build_optimizers
@@ -159,12 +159,12 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
         assert len(data) == 2 * 2 + 5 + len(weights)  # per set the loss and R², the held-out loss in fifths; the weight reads
     for s in scores:  # the ceiling is the init norm: the ratio is at most 1, up to bf16 rounding
         assert 0 < s["weights"]["norm_ratio"] < 1 + 2e-3
-        assert {"conv.out", "attn.out", "attn.cross_kv", "ada.1", "patch_embed"} <= set(s["weights"]["stable_rank"])
+        assert {"conv.out", "attn.out", "attn.cross_kv", "ada_blocks", "ada_proj.1", "patch_embed"} <= set(s["weights"]["stable_rank"])
         assert all(0 < v <= 1 for v in s["weights"]["stable_rank"].values())
         # every matrix's step before the lift, by role in block order: a unit polar factor has norm at most 1
         assert s["weights"]["step_norm"].keys() == s["weights"]["stable_rank"].keys()
         assert all(0 <= v <= 1 + 1e-3 for values in s["weights"]["step_norm"].values() for v in values)
-        assert s["weights"]["step_norm"]["ada.1"][0] > 0  # the shared projection steps from the first step
+        assert s["weights"]["step_norm"]["ada_blocks"][0] > 0  # per-block adaLN steps from the first step
     for s in scores:
         assert len(s["loss_by_t"]) == len(s["r2_by_t"]) == 10
 
@@ -186,7 +186,7 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     assert {t.dtype for t in last.values()} == {torch.bfloat16}  # the checkpoint holds the bf16 state
     restored = DiT(torch.zeros(NULL_TOKENS, SEQ_DIM), depth=2, width=512, layout=PAIR).bfloat16()
     restored.load_state_dict(last)
-    assert restored.blocks[0].table[list(GATE_ROWS)].abs().max() > 0  # trained, not the zero init
+    assert restored.ada_blocks.abs().max() > 0  # trained, not the zero init
     usui_state, adam_state = torch.load(checkpoint / "optimizer.pt")
     matrix, fallback = build_optimizers(restored, 3e-3, 0.95, 0.1, 1e-3)
     matrix.load_state_dict(usui_state)
@@ -373,7 +373,7 @@ def test_accumulation_covers_the_whole_batch_and_leaves_the_mean_gradient(train,
         size = 8 // micro_batches
         chunks = [(x[i : i + size], prompt.rows(i, i + size)) for i in range(0, 8, size)]
         loss, per_sample, t, _ = train.accumulate_gradients(model, FixedBatches(chunks), micro_batches, shift=1.0)
-        results.append((loss, per_sample, t, [model.patch_embed.bias.grad, model.blocks[0].table.grad]))
+        results.append((loss, per_sample, t, [model.patch_embed.bias.grad, model.blocks[0].mlp_norm.weight.grad]))
     (loss1, per1, t1, grads1), (loss4, per4, t4, grads4) = results
     assert per4.shape == t4.shape == (8,)
     # bf16 batches the same samples differently, so equal only up to rounding; a lost or doubled

@@ -11,7 +11,7 @@ Two reads of a run's checkpoint:
   step and prompt. Rows are the attention periods, columns the writes in order (each block: its mixer, then its MLP). And per prompt the clean
   estimate of the whole network at every sampler step, to see at which t the forms are fixed.
 
-The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, times their gates, and applied via `block.write` (which holds the meta channels) in bf16 in the model's order;
+The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, applied with their post-tanh gates via `block.write` (additive on both slice and held meta) in bf16 in the model's order;
 the result is checked against each block's output.
 
 usage: probe_residual_writes.py RUN_DIR STEP OUT_DIR [ROWS]
@@ -25,7 +25,7 @@ import torch
 from PIL import Image
 
 from nanodit.data import read_rows
-from nanodit.model import GATE_ROWS, N_MOD, TOKEN_DIM, Prompt, linear_skip, unpatchify
+from nanodit.model import GATE_ROWS, TOKEN_DIM, Prompt, linear_skip, unpatchify
 from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_uniform, target
 from nanodit.sampler import euler_sample
 from train import Config, embed_prompts, load_decoder, load_run
@@ -41,10 +41,9 @@ class WriteCapture:
     """Hooks that record, per block, the residual after each write as the model adds it."""
 
     def __init__(self, model):
-        self.model, self.mod, self.blocks = model, None, []
-        model.ada.register_forward_hook(lambda m, i, out: setattr(self, "mod", out.view(out.shape[0], N_MOD, -1)))
+        self.model, self.blocks = model, []
         for b, block in enumerate(model.blocks):
-            block.register_forward_pre_hook(lambda m, args, b=b: self._start(b, args[0]))
+            block.register_forward_pre_hook(lambda m, args, b=b: self._start(b, args[0], args[1]))
             for name in ("out", "mlp_norm"):
                 getattr(block, name).register_forward_hook(lambda m, i, out, b=b, name=name: self._write(b, name, out))
             block.register_forward_hook(lambda m, args, out, b=b: self._check(b, out))
@@ -52,13 +51,12 @@ class WriteCapture:
     def reset(self) -> None:
         self.blocks = []
 
-    def _start(self, b: int, x) -> None:
-        self.blocks.append(dict(x=x, writes=[]))
+    def _start(self, b: int, x, mod) -> None:
+        self.blocks.append(dict(x=x, mod=mod, writes=[]))
 
     def _write(self, b: int, name: str, out) -> None:
         block, record = self.model.blocks[b], self.blocks[-1]
-        mod = self.mod + block.table
-        write = mod[:, GATE_ROWS[0] if name == "out" else GATE_ROWS[1], None] * out
+        write = torch.tanh(record["mod"][:, GATE_ROWS[0 if name == "out" else 1], None]) * out
         record["x"] = block.write(record["x"], write)
         label = ("conv" if block.is_conv else "attn") if name == "out" else "mlp"
         record["writes"].append((label, record["x"][..., :TOKEN_DIM].float(), write[..., :TOKEN_DIM].float()))

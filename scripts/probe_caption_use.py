@@ -31,7 +31,7 @@ import torch.nn.functional as F
 
 import nanodit.model as nanodit_model
 from nanodit.data import read_rows
-from nanodit.model import GATE_ROWS, HEAD_DIM, N_MOD, TOKEN_DIM, patchify
+from nanodit.model import GATE_ROWS, HEAD_DIM, TOKEN_DIM, patchify
 from nanodit.objective import noisy, per_sample_loss, t_uniform
 from train import load_run
 
@@ -59,20 +59,22 @@ class Capture:
     """Per forward, while `on`: the attention writes and the per-head reads of every attention block."""
 
     def __init__(self, model):
-        self.model, self.on, self.block, self.mod, self.records = model, False, None, None, {}
+        self.model, self.on, self.block, self.mods, self.records = model, False, None, {}, {}
         self.attention = nanodit_model.joint_attention
         nanodit_model.joint_attention = self.joint_attention
-        model.ada.register_forward_hook(lambda m, i, out: setattr(self, "mod", out.view(out.shape[0], N_MOD, -1)))
         for b, block in enumerate(model.blocks):
             if block.is_conv:
                 continue
-            block.register_forward_pre_hook(lambda m, args, b=b: setattr(self, "block", b))
+            block.register_forward_pre_hook(lambda m, args, b=b: self._start(b, args[1]))
             block.q_norm.register_forward_hook(lambda m, i, out, b=b: self.null_logit(b, out))
             block.gate.register_forward_hook(lambda m, i, out, b=b: self.record(b, gate=torch.sigmoid(out.float())))
             block.out.register_forward_hook(lambda m, i, out, b=b: self.joint_write(b, out))
 
+    def _start(self, b, mod):
+        self.block, self.mods[b] = b, mod
+
     def gate_a(self, b):
-        return (self.mod + self.model.blocks[b].table)[:, GATE_ROWS[0], None]
+        return torch.tanh(self.mods[b][:, GATE_ROWS[0], None])
 
     def record(self, b, **values):
         if self.on:

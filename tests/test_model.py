@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import CONV_GROUP, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
+from nanodit.model import ADA_DIM, Block, CONV_GROUP, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -65,8 +65,36 @@ def test_output_is_the_first_channels_of_the_stream(model, prompt):
 
 def test_modulation_starts_at_zero(model):
     assert N_MOD == 4  # scale and gate per branch, no shift
-    assert (model.ada[1].weight == 0).all()
-    assert all((b.table == 0).all() for b in model.blocks)
+    assert model.ada_blocks.shape == (len(model.blocks), N_MOD * model.width, ADA_DIM)
+    assert (model.ada_blocks == 0).all()
+
+
+def test_perblock_bounded_read_gains_and_additive_meta_write(model, prompt):
+    model.ada_proj[1].weight.data.zero_()
+    model.ada_proj[1].bias.data.fill_(1.0)  # z = ones(B, ADA_DIM), unit RMS
+    w = model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)
+    # block 0: mixer slice scale -> -inf (gain 0), meta -> 0 (gain 1); MLP slice -> +inf (gain 4), meta -> 0 (gain 1)
+    w[0, 0, :TOKEN_DIM] = -5.0
+    w[0, 2, :TOKEN_DIM] = 5.0
+    seen = {}
+    block = model.blocks[0]
+    block.register_forward_pre_hook(lambda m, args: seen.__setitem__("x_in", args[0].clone()))
+    block.conv_in.register_forward_pre_hook(lambda m, args: seen.__setitem__("mixer_y", args[0].clone()))
+    block.w_gate.register_forward_pre_hook(lambda m, args: seen.__setitem__("mlp_y", args[0].clone()))
+    model(torch.randn(2, 2, 64, 64), torch.rand(2), prompt.rows(0, 2))
+    x_in = seen["x_in"]
+    torch.testing.assert_close(seen["mixer_y"][..., :TOKEN_DIM], torch.zeros_like(x_in[..., :TOKEN_DIM]))
+    torch.testing.assert_close(seen["mixer_y"][..., TOKEN_DIM:], x_in[..., TOKEN_DIM:])
+    torch.testing.assert_close(seen["mlp_y"][..., :TOKEN_DIM], 4.0 * x_in[..., :TOKEN_DIM])
+    torch.testing.assert_close(seen["mlp_y"][..., TOKEN_DIM:], x_in[..., TOKEN_DIM:])
+
+    torch.manual_seed(0)
+    x = torch.cat([torch.randn(2, 4, TOKEN_DIM), hold(torch.randn(2, 4, 512 - TOKEN_DIM))], dim=-1)
+    delta = torch.randn_like(x)
+    torch.testing.assert_close(Block.write(x, torch.zeros_like(x)), x)
+    mid = Block.write(x, 0.5 * delta)
+    torch.testing.assert_close(mid[..., :TOKEN_DIM], x[..., :TOKEN_DIM] + 0.5 * delta[..., :TOKEN_DIM])
+    torch.testing.assert_close(mid[..., TOKEN_DIM:], hold(x[..., TOKEN_DIM:] + 0.5 * delta[..., TOKEN_DIM:]))
 
 
 def test_the_text_enters_at_unit_rms_whatever_its_scale(model, prompt):
@@ -107,8 +135,9 @@ def test_gradient_reaches_every_zero_init_role(model, prompt):
         loss.backward()
         optimizer.step()
     conv_block, block = model.blocks
-    assert block.table[list(GATE_ROWS)].abs().max() > 0
-    assert model.ada[1].weight.view(N_MOD, 512, 512)[list(GATE_ROWS)].abs().max() > 0
+    ada_w = model.ada_blocks.view(len(model.blocks), N_MOD, 512, ADA_DIM)
+    assert ada_w[:, list(GATE_ROWS)].abs().max() > 0
+    assert model.ada_proj[1].weight.grad.abs().max() > 0
     assert block.qkv.weight.grad.abs().max() > 0 and conv_block.conv_weight.grad.abs().max() > 0  # behind the gates, reached once they opened
     assert block.cross_kv.weight.grad.abs().max() > 0
 
@@ -218,7 +247,7 @@ def conv_block_change(prompt, poke=None):
     edits the input, the change again."""
     model = build(layout=PAIR)
     open_gates(model)
-    model.blocks[0].table.data[GATE_ROWS[1]] = 0
+    model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)[0, GATE_ROWS[1]] = 0
     seen = {}
     model.blocks[0].register_forward_hook(lambda module, args, out: seen.update(stream_in=args[0], stream_out=out))
     x, t = torch.randn(1, 2, 64, 64), torch.rand(1)
@@ -289,7 +318,7 @@ def test_a_small_c_makes_a_small_conv_write(prompt):
     model = build(layout=PAIR)
     open_gates(model)
     block = model.blocks[0]
-    block.table.data[GATE_ROWS[1]] = 0  # the MLP's gate: the change is the conv's alone
+    model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)[0, GATE_ROWS[1]] = 0  # the MLP's gate: the change is the conv's alone
     block.conv_in.weight.data[block.width:2 * block.width] *= 1e-3  # C's rows
     seen = {}
     block.register_forward_hook(lambda module, args, out: seen.update(stream_in=args[0], stream_out=out))
@@ -355,8 +384,9 @@ def test_a_head_whose_null_key_outweighs_every_key_writes_next_to_nothing(prompt
         model = build(layout=PAIR)
         open_gates(model)
         block = model.blocks[1]
-        block.table.data[GATE_ROWS[1]] = 0  # the MLP's gate: the change is the attention's alone
-        model.blocks[0].table.data[list(GATE_ROWS)] = 0  # the conv block passes the stream through
+        ada_w = model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)
+        ada_w[1, GATE_ROWS[1]] = 0  # the MLP's gate: the change is the attention's alone
+        ada_w[0, list(GATE_ROWS)] = 0  # the conv block passes the stream through
         model.patch_embed.weight.data.zero_()
         model.patch_embed.bias.data.fill_(50.0)  # the meta channels 50 at every token, so y is positive there
         u = torch.rand(1, block.width)
