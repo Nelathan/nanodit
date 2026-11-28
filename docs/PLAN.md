@@ -271,12 +271,11 @@ Open:
 
 ### G12. Replacing mirrored skips with sparse speedrun taps (and checking `mlp_norm`)
 
-The 12 mirrored U-Net skips (including the degenerate `11 → 12` adjacent meta skip, `FACTS.md`) are slated for removal
-in favor of sparse modded-nanogpt speedrun-style taps (`2–3` taps, max `6`, never a per-layer garden), reflecting three
-depth phases: prologue → work → epilogue (for readout/loss). Coupled with K3's bounded/convex `t`-dependent input taps
-so the workspace can be transformed aggressively while staying aligned with the input. Also check whether `mlp_norm`
-(18,432 unbounded AdamW affine weights, or the sandwich norm itself) is still needed under Usui `√fan_out` bounds +
-bounded blockwise adaLN. State: active next topic alongside K3.
+*Measured* (2026-11-28, logs `2026-11-28-mlp-norm`, `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on the blockwise-adaLN trunk):
+- **`Block.mlp_norm` earns its place:** bare `nn.RMSNorm(width, elementwise_affine=False)` (`arm/mlp-norm-bare`) loses `+0.00033` HO / `+0.00116` LU and collapses `w_down` stable rank (`0.035 → 0.021`); removing `mlp_norm` completely (`arm/mlp-norm-none`) trains stably (`0` non-finite grads, `+2.5%` img/s) but loses `+0.00113` HO / `+0.00166` LU (and Lunara low-band R² `0.7413 → 0.7360`). Keep `Block.mlp_norm` affine.
+- **Removing all 12 mirrored skips (`arm/no-skips`) beats `main` on both sets** (`−0.00091` HO / `−0.00022` LU at 6k annealed, ahead at every step `1k..6k`, `+1.0–2.6%` faster) because static mirrored slice skips inflated `c(t)·x_t` up to `3.33` RMS by block 19 before subtracting it back off.
+- **3 sparse `t`-conditioned bounded prologue→epilogue meta taps (`arm/sparse-meta-taps`, `embed→22, 2→18, 6→14`)** open strongly yet land behind `arm/no-skips` (`+0.00021` HO / `+0.00053` LU).
+State: ready for maintainer closure — merge `arm/no-skips` (`f6efbec`), close `mlp_norm` (keep affine) and mirrored skips (delete).
 
 ---
 
@@ -411,10 +410,9 @@ with main's c(t) start overall, the capped start behind. Not run: a slice starti
 fixes one gain of the input on the canvas for all t, and low t wants the image kept, high t the noise off. Prior a6
 arms (`c_in` readout, input gains, clean estimate, and raw-start 26-curve reads) are kept in `topics/prediction-target.md`
 with their final checkpoints held until K3 closes.
-State: active next topic (with G12) on the blockwise-adaLN trunk (`main` `e29f7d8`). Next: remove the 12 mirrored skips
-first to measure their residual value under blockwise adaLN, then test sparse bounded/convex `t`-dependent input taps
-(`2–3` taps, max `6`, protecting `t = 0.95` and keeping slice magnitude bounded) plus sparse prologue → epilogue layer
-taps.
+*Measured* (2026-11-28, log `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on blockwise adaLN without skips):
+`arm/k3-wiener-taps` (`k(t)·x_t` start dropping noise to 0 at `t = 1`, 3 bounded `t`-conditioned epilogue slice taps at blocks `14, 18, 22`, `c_in(t)` readout) protects `t = 0.95` (`−0.0011` HO / `−0.0005` LU vs `main`) and leads all arms on HO across `t = 0.75–0.95` (highest HO R² `0.63558`), but its 3 taps push strongly positive at low `t` (`G(t)·k(t) = 4.09×` at `t = 0.15`), losing `+0.00066` HO / `+0.00125` LU against `arm/no-skips` overall at 6k annealed. Under blockwise adaLN, each block already learns its own `t`-conditioned slice read gain (`gain_a`, `gain_m`), leaving plain `c(t)·x_t` + zero skips ahead on both sets.
+State: ready for maintainer decision — close K3 (keep `c(t)·x_t` with zero skips) or test a single pure `k(t)·x_t` + `c_in(t)` arm with zero epilogue slice taps.
 
 ---
 

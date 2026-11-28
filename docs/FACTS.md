@@ -68,7 +68,17 @@ entry points to where its evidence lives. The measurements that stood here befor
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth, `model.DiT.forward`) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
-  rounding noise (log 2026-11-24-skip-scalars-chain).
+  rounding noise (log 2026-11-24-skip-scalars-chain). Under blockwise bottleneck adaLN, static mirrored skips inflate
+  `c(t)·x_t` on the slice at low `t` before subtracting it back off; removing them beats the 12-skip trunk and renders
+  sparse prologue-to-epilogue meta taps unnecessary (log 2026-11-28-skips-and-k3-taps).
+- `Block.mlp_norm` normalizes slice and meta outputs together by one per-token RMS divisor; its affine weights decouple
+  the small slice write scale from the larger meta write scale without forcing `w_down` to shrink its slice rows and
+  collapse stable rank, and per-token normalization on the quadratic SwiGLU write still improves annealed quality even
+  under Usui `√fan_out` bounds and bounded blockwise adaLN (log 2026-11-28-mlp-norm).
+- When a readout subtracts a canvas term added to the bf16 residual stream, subtracting in fp32 after casting leaks a
+  bf16-vs-fp32 reduction mismatch onto the tap gate's step-1 gradient, which `step_rule="fixed"` amplifies into a full
+  polar step; subtracting in model dtype before `.float()` cancels both forward and backward to exact zero at init
+  (branch `arm/k3-wiener-taps` `62edca9`).
 - Blocks are compiled per block at startup (`train.py`, `compile_blocks`) since `frame_init="random"` leaves no
   Molegrad frame waiting for a first-gradient fit. Compiled bf16 gradients are closer to fp32 than eager.
 - flex_attention has no backward on the CPU and refuses parameters that require grad even in a forward: tests that
