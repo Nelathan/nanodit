@@ -250,8 +250,6 @@ class DiT(nn.Module):
         self.ada_proj = nn.Sequential(nn.SiLU(), nn.Linear(width, ADA_DIM))
         self.ada_blocks = nn.Parameter(torch.zeros(depth, N_MOD * width, ADA_DIM))
         self.blocks = nn.ModuleList(Block(width, mixer) for mixer in mixers)
-        # long skips: the stream after block i is added before block depth - 1 - i, by two scalars: [slice, meta]
-        self.skips = nn.ParameterList(nn.Parameter(torch.zeros(2)) for _ in range(depth // 2))
         self.refiner = nn.ModuleList(CaptionRefinerBlock() for _ in range(REFINER_DEPTH))
         self.init_weights()
 
@@ -294,13 +292,6 @@ class DiT(nn.Module):
 
         # the slice starts at the best linear prediction c(t)·x_t; the meta channels embed x_t itself
         tokens = torch.cat([linear_skip(t).to(dtype)[:, None, None] * tokens, hold(self.patch_embed(tokens))], dim=-1)
-        saved, receivers = [], len(self.blocks) - len(self.skips)
         for i, block in enumerate(self.blocks):
-            if i >= receivers:
-                (to_slice, to_meta), early = self.skips[i - receivers], saved.pop()
-                tokens = torch.cat([tokens[..., :TOKEN_DIM] + to_slice * early[..., :TOKEN_DIM],
-                                    hold(tokens[..., TOKEN_DIM:] + to_meta * early[..., TOKEN_DIM:])], dim=-1)
             tokens = block(tokens, mod[:, i], rope, text_tokens, prompt.mask, h, w)
-            if i < len(self.skips):
-                saved.append(tokens)
         return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()

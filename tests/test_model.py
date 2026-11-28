@@ -260,13 +260,11 @@ def conv_block_change(prompt, poke=None):
     return first, seen["stream_out"] - seen["stream_in"]
 
 
-def test_every_block_reads_the_meta_channels_at_unit_rms_after_writes_and_skips(prompt):
-    """The read takes the stream as it is, so the meta channels must enter every block held, skips included."""
+def test_every_block_reads_the_meta_channels_at_unit_rms_after_writes(prompt):
+    """The read takes the stream as it is, so the meta channels must enter every block held."""
     torch.manual_seed(0)
     model = DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=6, width=512)
     open_gates(model)
-    for skip in model.skips:
-        skip.data.fill_(3.0)
     seen = []
     for block in model.blocks:
         block.register_forward_pre_hook(lambda m, args: seen.append(args[0][..., TOKEN_DIM:]))
@@ -274,38 +272,6 @@ def test_every_block_reads_the_meta_channels_at_unit_rms_after_writes_and_skips(
     assert len(seen) == 6
     for meta in seen:
         torch.testing.assert_close(meta.square().mean(-1).sqrt(), torch.ones(meta.shape[:-1]), rtol=1e-3, atol=0)
-
-
-def test_the_long_skips_start_closed_and_once_open_carry_the_early_blocks_forward(model, prompt):
-    open_gates(model)
-    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
-    assert all((w == 0).all() for w in model.skips)
-    closed = model(x, t, prompt)
-    for w in model.skips:
-        w.data.fill_(1.0)
-    assert not torch.allclose(model(x, t, prompt), closed)
-
-
-def test_a_long_skip_adds_the_early_slice_by_one_scalar_and_the_early_meta_by_the_other(prompt):
-    # depth 4: skips[1] carries block 0's output into block 3, where early != closed so the meta skip is non-vacuous
-    # (an adjacent skip, block 1 -> block 2, has early == closed and hold((1 + s) * u) == u).
-    model = build(layout=PAIR)
-    open_gates(model)
-    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
-    seen = {}
-    model.blocks[0].register_forward_hook(lambda m, args, out: seen.__setitem__("early", out.clone()))
-    model.blocks[3].register_forward_pre_hook(lambda m, args: seen.__setitem__("into", args[0].clone()))
-    model(x, t, prompt)
-    early, closed = seen["early"], seen["into"]
-    model.skips[1].data[:] = torch.tensor([0.5, 0.0])
-    model(x, t, prompt)
-    torch.testing.assert_close(seen["into"][..., :TOKEN_DIM], closed[..., :TOKEN_DIM] + 0.5 * early[..., :TOKEN_DIM])
-    torch.testing.assert_close(seen["into"][..., TOKEN_DIM:], closed[..., TOKEN_DIM:])
-    model.skips[1].data[:] = torch.tensor([0.0, 0.5])
-    model(x, t, prompt)
-    torch.testing.assert_close(seen["into"][..., :TOKEN_DIM], closed[..., :TOKEN_DIM])
-    assert not torch.allclose(seen["into"][..., TOKEN_DIM:], closed[..., TOKEN_DIM:], atol=1e-3)
-    torch.testing.assert_close(seen["into"][..., TOKEN_DIM:], hold(closed[..., TOKEN_DIM:] + 0.5 * early[..., TOKEN_DIM:]))
 
 
 def test_a_conv_block_writes_all_channels(prompt):
