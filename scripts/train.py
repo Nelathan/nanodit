@@ -63,7 +63,8 @@ class Config:
     lunara_resolution: int
     wandb_project: str
     init_from: str | None = None  # a checkpoint directory: its weights and optimizer state, its step count continued
-    anneal_to: float | None = None  # an anneal run (SPEC §6), from a checkpoint with warmup = 0: Usui's lr falls by a cosine over `steps` to this value
+    anneal_to: float | None = None  # cosine lr decay target for Usui (fallback scales by the same factor)
+    anneal_steps: int | None = None  # trailing steps over which to decay to anneal_to; None decays over all `steps`
 
 
 def load_config(path: str | Path) -> Config:
@@ -333,6 +334,11 @@ def main(config_path: str) -> None:
     # a record checks for non-finite steps, so nothing is evaluated or saved past an unchecked one
     if cfg.eval_every % cfg.log_every or cfg.checkpoint_every % cfg.log_every:
         raise ValueError(f"eval_every {cfg.eval_every} and checkpoint_every {cfg.checkpoint_every} must be multiples of log_every {cfg.log_every}")
+    if cfg.anneal_steps is not None:
+        if cfg.anneal_to is None:
+            raise ValueError("anneal_steps requires anneal_to")
+        if not (0 < cfg.anneal_steps <= cfg.steps):
+            raise ValueError(f"anneal_steps {cfg.anneal_steps} must be in (0, steps={cfg.steps}]")
     # Pure bf16: the fp32 init is rounded once, and the optimizers update with stochastic rounding.
     model = build_model(cfg, device, torch.bfloat16)
     stream = Stream(cfg.dataset, cfg.resolution, cfg.micro_batch, device, torch.float32, cfg.seed)
@@ -341,9 +347,14 @@ def main(config_path: str) -> None:
     compile_blocks(model)
 
     end = 1.0 if cfg.anneal_to is None else cfg.anneal_to / cfg.usui_lr  # the fallback falls by the same factor
+    anneal_len = cfg.steps if cfg.anneal_steps is None else cfg.anneal_steps
+    anneal_start = cfg.steps - anneal_len
 
     def lr_factor(done: int) -> float:
-        return min(1.0, (done + 1) / max(1, cfg.warmup)) * (end + (1 - end) * (1 + math.cos(math.pi * done / cfg.steps)) / 2)
+        warmup = min(1.0, (done + 1) / max(1, cfg.warmup))
+        if cfg.anneal_to is None or done < anneal_start:
+            return warmup
+        return warmup * (end + (1 - end) * (1 + math.cos(math.pi * (done - anneal_start) / anneal_len)) / 2)
 
     schedules = [torch.optim.lr_scheduler.LambdaLR(o, lr_factor) for o in optimizers]
     prompts_path = Path(config_path).parent / cfg.eval_prompts
