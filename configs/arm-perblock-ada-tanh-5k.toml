@@ -1,5 +1,6 @@
-# 1000-step cosine cooldown from arm-perblock-ada-ema-5k step 5000 to step 6000.
-name = "arm-perblock-ada-ema-anneal1k"
+# Arm 5 (G11): per-block Usui bottleneck adaLN [24, 3072, 32] with bounded read gains (1 + tanh(0.5*s))^2
+# and tanh write gates, additive hold(meta + alpha * delta) (no EMA) — isolates EMA (1 - alpha^2) from tanh bounding.
+name = "arm-perblock-ada-tanh-5k"
 runs_dir = "/mnt/mars/ai/tiny-dit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/tiny-dit/set_128"
@@ -9,17 +10,17 @@ width = 768
 layout = ["conv", "conv", "attn", "conv"]
 batch = 256
 micro_batch = 64
-steps = 1000
-seed = 42
+steps = 5000
+seed = 41
 usui_lr = 0.01
 beta = 0.95
 rank_fraction = 0.1
 fallback_lr = 0.0025
-warmup = 0
+warmup = 376
 shift = 1.0
 log_every = 50
-checkpoint_every = 1000
-eval_every = 500
+checkpoint_every = 5000
+eval_every = 1000
 eval_prompts = "eval_prompts.txt"
 eval_seed = 1
 guidance = 1.0
@@ -28,5 +29,3 @@ eval_set = "/run/media/djg/vel-ssd/tiny-dit/heldout_128_fine_flux2.parquet"
 lunara_set = "/run/media/djg/vel-ssd/tiny-dit/lunara_eval_256_seq512.parquet"
 lunara_resolution = 256
 wandb_project = "tiny-dit"
-init_from = "/mnt/mars/ai/tiny-dit/runs/arm-perblock-ada-ema-5k/checkpoints/step_0005000"
-anneal_to = 1e-5

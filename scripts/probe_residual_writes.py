@@ -11,7 +11,7 @@ Two reads of a run's checkpoint:
   step and prompt. Rows are the attention periods, columns the writes in order (each block: its mixer, then its MLP). And per prompt the clean
   estimate of the whole network at every sampler step, to see at which t the forms are fixed.
 
-The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, applied with their post-tanh gates via `block.write` (additive on the slice, EMA + hold on the meta channels) in bf16 in the model's order;
+The writes are taken by hooks on the mixer's `out` (no branch norm follows it) and the MLP's branch norm, applied with their post-tanh gates via `block.write` (additive on both slice and held meta) in bf16 in the model's order;
 the result is checked against each block's output.
 
 usage: probe_residual_writes.py RUN_DIR STEP OUT_DIR [ROWS]

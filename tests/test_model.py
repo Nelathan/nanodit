@@ -69,7 +69,7 @@ def test_modulation_starts_at_zero(model):
     assert (model.ada_blocks == 0).all()
 
 
-def test_perblock_bounded_read_gains_and_ema_meta_write(model, prompt):
+def test_perblock_bounded_read_gains_and_additive_meta_write(model, prompt):
     model.ada_proj[1].weight.data.zero_()
     model.ada_proj[1].bias.data.fill_(1.0)  # z = ones(B, ADA_DIM), unit RMS
     w = model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)
@@ -94,9 +94,9 @@ def test_perblock_bounded_read_gains_and_ema_meta_write(model, prompt):
     torch.testing.assert_close(Block.write(x, delta, torch.zeros_like(x)), x)
     mid = Block.write(x, delta, torch.full_like(x, 0.5))
     torch.testing.assert_close(mid[..., :TOKEN_DIM], x[..., :TOKEN_DIM] + 0.5 * delta[..., :TOKEN_DIM])
-    torch.testing.assert_close(mid[..., TOKEN_DIM:], hold(0.75 * x[..., TOKEN_DIM:] + 0.5 * delta[..., TOKEN_DIM:]))
+    torch.testing.assert_close(mid[..., TOKEN_DIM:], hold(x[..., TOKEN_DIM:] + 0.5 * delta[..., TOKEN_DIM:]))
     full = Block.write(x, delta, torch.full_like(x, 1.0))
-    torch.testing.assert_close(full[..., TOKEN_DIM:], hold(delta[..., TOKEN_DIM:]))
+    torch.testing.assert_close(full[..., TOKEN_DIM:], hold(x[..., TOKEN_DIM:] + delta[..., TOKEN_DIM:]))
 
 
 def test_the_text_enters_at_unit_rms_whatever_its_scale(model, prompt):

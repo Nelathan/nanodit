@@ -173,13 +173,12 @@ class Block(nn.Module):
 
     @staticmethod
     def write(x: Tensor, delta: Tensor, gate: Tensor) -> Tensor:
-        """A branch's write with bounded gate alpha in (-1, 1): added to the slice as alpha * delta; blended into the
-        meta channels as an EMA-like update hold((1 - alpha^2) * meta + alpha * delta), identity at alpha = 0 with unit
-        derivative and full overwrite capacity as |alpha| -> 1."""
+        """A branch's write with bounded gate alpha in (-1, 1): added to the slice as alpha * delta; added to the
+        meta channels as hold(meta + alpha * delta), without the EMA (1 - alpha^2) decay term."""
         ga_s, ga_m = gate[..., :TOKEN_DIM], gate[..., TOKEN_DIM:]
         return torch.cat([
             x[..., :TOKEN_DIM] + ga_s * delta[..., :TOKEN_DIM],
-            hold((1 - ga_m.square()) * x[..., TOKEN_DIM:] + ga_m * delta[..., TOKEN_DIM:]),
+            hold(x[..., TOKEN_DIM:] + ga_m * delta[..., TOKEN_DIM:]),
         ], dim=-1)
 
     def joint_read(self, q: Tensor, q_normed: Tensor, k: Tensor, v: Tensor, text: Tensor, mask: Tensor) -> Tensor:
