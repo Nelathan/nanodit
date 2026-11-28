@@ -39,6 +39,15 @@ entry points to where its evidence lives. The measurements that stood here befor
 - The adaLN gates are large on the meta channels and small on the slice; the size is in the per-block tables. The
   branch norms cap a write before its gate, not the gate, and the tables are outside the norm ceiling, so nothing
   bounds the gates. A bound on them is not the identity (logs 2026-11-21-gate-sizes, 2026-11-21-stream-scale).
+- Averaging signed zero-init gates across channels cancels to near zero because each channel's writer row sign is
+  arbitrary at init; read write-gate uniformity on unsigned `|gate|`, not signed `gate` (log
+  2026-11-28-tables-replacement).
+- Shared `ada.1` plus static per-block `table` cannot represent depth-dependent `t`-curves (early blocks read the raw
+  `c(t)·x_t` slice while late blocks read an already-formed prediction). Per-block Usui-bounded bottleneck projections
+  give each block its own `t`-curve without unbounded AdamW tables; without a bound on the resulting read scales and
+  gates, per-block modulation drives `|gate|` well past 1 and hurts training, while bounded read gains and `tanh` gates
+  with additive held meta prevent gate blowup and keep coefficient 1 on the prior meta state instead of damping it via
+  `(1 − α²) → 0` (log 2026-11-28-tables-replacement).
 - A read normed over all channels lets a growing meta part drown the slice, x_t and the prediction so far; the read
   takes the stream as held, the slice raw and the meta channels at unit RMS. A probe of the stream reads slice and meta apart
   (`scripts/probe_stream.py`).

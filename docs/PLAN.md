@@ -273,8 +273,16 @@ below the tables'. *Measured* (log 2026-11-22-modulation-parts-write-scales): th
 tables vary by block and channel, little by t, and one scalar per block carries almost none of their gates' block
 part; under the scalar gates Usui's step follows each writer row's scale demand and none persists; every matrix sits on
 its norm bound. *Decided* (2026-11-22, archive 2026-11-22-a5-held-stream-and-linear-skip): the held meta stream
-with long skips is a5's. State: open on the tables, what of them is needed: a bounded scalar read gain per block and
-part, and the write gates bounded per block about the shared t part, is the candidate. *Measured* (log
+with long skips is a5's. *Measured* (log 2026-11-28-tables-replacement, `5k + 1k` cooldown at `usui_lr = 0.01`): scalar per-block replacements
+still crater in mid-`t` (`arm/simple-tables-v2` `+0.0131 / +0.0118`; `arm/tables-tread-ema` `+0.0091 / +0.0074`), while
+replacing shared `ada.1` + all 24 unbounded `block.table`s with a per-block Usui-bounded bottleneck (`ada_proj`
+`768 → 32` + `rms_norm` → 3-D full-rank Usui `ada_blocks` `[24, 3072, 32]`, `−49k` net params, zero `table`) wins
+decisively: raw `1 + s` + additive writes (`arm/perblock-ada-raw`) gains `−0.0046 / −0.0050` but drives `|gate|` to
+`5–7`; adding bounded read gains `(1 + tanh(0.5·s))² ∈ (0, 4)` and `tanh` gates with additive held meta
+(`arm/perblock-ada-tanh`) reaches `−0.0077 / −0.0088` (ahead in all 10 `t` bins and all three frequency bands, `+0.4–1.3 %`
+throughput) and beats the `(1 − α²)` EMA meta residual (`arm/perblock-ada-ema`, `−0.0076 / −0.0073`) on Lunara 256 px
+high-`t` and low-frequency R². State: candidate `arm/perblock-ada-tanh` ready for maintainer decision on closing G11
+(and J7) and merging into `main`. *Measured* (log
 2026-11-24-skip-scalars-chain): a chain of three skips around thirds costs in mid t. *Decided* (2026-11-24, archive
 2026-11-24-long-skip-scalars): each long skip adds the early stream by a slice and a meta scalar. *Measured* (log
 2026-11-24-x0-skip): skips from the input into every block in their place are level, costing 6 % of throughput; their
@@ -383,7 +391,10 @@ init-norm ball; only the per-block tables (fallback) are unbounded. *Hypothesis*
 gate grows, which loss may not show. Settle: one arm on a4, read on loss and on the gates' size over training.
 *Measured* (log 2026-11-21-gate-sizes): after one pass the gates grow with depth, through the per-block tables; in
 the last blocks most exceed 1, so a tanh bends them. *Measured* (log 2026-11-21-conv-kernel-and-tanh-gates): level
-at 6000 steps, where few gates exceed 1 yet. State: proposed as superseded by G11.
+at 6000 steps, where few gates exceed 1 yet. *Measured* (log 2026-11-28-tables-replacement): on per-block bottleneck adaLN, unbounded raw gates grow to `5–7`
+(20–42 % of channels `> 1`) by step 6000 and hurt constant-lr and annealed loss; bounding read gains to
+`(1 + tanh(0.5·s))²` and write gates with `tanh` (`arm/perblock-ada-tanh`) gains `−0.0031 / −0.0038` over raw. State:
+proposed as superseded by G11 (`arm/perblock-ada-tanh`).
 
 ### J8. The prompt into the conv part
 
