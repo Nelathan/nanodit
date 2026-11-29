@@ -71,10 +71,15 @@ entry points to where its evidence lives. The measurements that stood here befor
   rounding noise (log 2026-11-24-skip-scalars-chain). Under blockwise bottleneck adaLN, static mirrored skips inflate
   `c(t)·x_t` on the slice at low `t` before subtracting it back off; removing them beats the 12-skip trunk and renders
   sparse prologue-to-epilogue meta taps unnecessary (log 2026-11-28-skips-and-k3-taps).
-- `Block.mlp_norm` normalizes slice and meta outputs together by one per-token RMS divisor; its affine weights decouple
-  the small slice write scale from the larger meta write scale without forcing `w_down` to shrink its slice rows and
-  collapse stable rank, and per-token normalization on the quadratic SwiGLU write still improves annealed quality even
-  under Usui `√fan_out` bounds and bounded blockwise adaLN (log 2026-11-28-mlp-norm).
+- `Block.mlp_norm` normalizes slice and meta outputs together by one per-token RMS divisor; decoupling the two stream
+  scales (even with just 2 scalars `[s_slice, s_meta]` per block in `SplitRMSNorm`) is what keeps `w_down` stable rank
+  healthy and matches full 768-channel affine weights, while placing bare `F.rms_norm` on the SwiGLU hidden vector
+  *after* `silu(w_gate y) * w_up y` re-inflates quiet tokens to unit RMS and destroys per-token MLP abstention (logs
+  `2026-11-28-mlp-norm`, `2026-11-29-mlp-2stream-norm`).
+- Unweighted velocity MSE `‖F − T‖² = c_in(t)² · ‖ŵ − w‖²` weights `t = 0.5` (`c_in² = 2`) twice as heavily in unit-RMS
+  orthogonal `w` space as `t = 0, 1` (`c_in² = 1`). Training on unweighted `‖ŵ − w‖²` immediately sharpens both `t` ends
+  at the direct expense of mid-`t`, showing that slow progress at `t = 0.05` and `t = 0.95` is gradient-weight allocation
+  rather than a numerical barrier (log `2026-11-29-k3-geometry-and-loss`).
 - When a readout subtracts a canvas term added to the bf16 residual stream, subtracting in fp32 after casting leaks a
   bf16-vs-fp32 reduction mismatch onto the tap gate's step-1 gradient, which `step_rule="fixed"` amplifies into a full
   polar step; subtracting in model dtype before `.float()` cancels both forward and backward to exact zero at init

@@ -273,10 +273,10 @@ Open:
 
 Mirrored skips and sparse meta taps are *Decided* and removed (archive `2026-11-28-remove-mirrored-skips`).
 *Measured* (2026-11-28, log `2026-11-28-mlp-norm`, 5k + 1k anneal on blockwise adaLN): bare `nn.RMSNorm(width, elementwise_affine=False)` (`arm/mlp-norm-bare`, `+1.3–1.4%` img/s) loses `+0.00033` HO / `+0.00116` LU because one shared 768-channel RMS divisor forces slice and meta onto the same scale (collapsing `w_down` stable rank `0.035 → 0.021`); removing `mlp_norm` (`arm/mlp-norm-none`, `+2.5%` img/s, zero spikes) loses `+0.00113` HO / `+0.00166` LU because the quadratic SwiGLU write loses per-token magnitude normalization.
-*Next arms* (approved 2026-11-28, on the zero-skip trunk `2cd33bc`):
-1. **Bare `mlp_norm` + 2 scalars `[s_slice, s_meta]`** (`48` fallback params vs `18,432`): keeps meta-anchored shared RMS (preserving token-level slice abstention) while decoupling slice and meta write scales.
-2. **Pre-`w_down` bare `F.rms_norm` on the SwiGLU hidden vector** (`w_down(F.rms_norm(silu(w_gate y) * w_up y))`, zero affine params, no post-projection branch norm — unifies MLP with conv and attention, letting `w_down`'s slice and meta rows decouple natively inside Usui's ceiling).
-State: active next topic (before revisiting K3 slice/target geometry).
+*Measured* (2026-11-29, log `2026-11-29-mlp-2stream-norm`, 6k single-run cooldown on zero-skip trunk `trunk-6k`):
+- **`arm/mlp-norm-2scalar`** (`SplitRMSNorm`: shared 768-channel RMS + 2 fallback scalars `[s_slice, s_meta]` per block, `48` params vs `18,432`): closes the entire gap of `mlp-norm-bare`, landing level with `trunk-6k` (`+0.00014` HO, `−0.00024` LU, `w_down` SR `0.0382 / 0.0423` vs `0.0346 / 0.0360`, idle throughput parity `472.6` vs `473.2 img/s`) with `s_slice ≈ 0` across pure-meta blocks `3–8`.
+- **`arm/mlp-pre-wdown-norm`** (bare `F.rms_norm` on the SwiGLU hidden vector before `w_down`, zero post-norm): loses `+0.00423` HO / `+0.00419` LU despite `+1.2%` idle throughput (`478.9 img/s`) because normalizing *after* `silu(w_gate y) * w_up y` re-inflates quiet tokens to unit RMS and destroys per-token MLP abstention.
+State: ready for maintainer closure (merge `arm/mlp-norm-2scalar` to drop `18,432 → 48` fallback params, or keep `nn.RMSNorm(768)`).
 
 ---
 
@@ -413,10 +413,11 @@ arms (`c_in` readout, input gains, clean estimate, and raw-start 26-curve reads)
 with their final checkpoints held until K3 closes.
 *Measured* (2026-11-28, log `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on blockwise adaLN without skips):
 `arm/k3-wiener-taps` (`k(t)·x_t` start dropping noise to 0 at `t = 1`, 3 bounded `t`-conditioned epilogue slice taps at blocks `14, 18, 22`, `c_in(t)` readout) protects `t = 0.95` (`−0.0011` HO / `−0.0005` LU vs `main`) and leads all arms on HO across `t = 0.75–0.95` (highest HO R² `0.63558`), but its 3 taps push strongly positive at low `t` (`G(t)·k(t) = 4.09×` at `t = 0.15`), losing `+0.00066` HO / `+0.00125` LU against `arm/no-skips` overall at 6k annealed.
-Open (queued right after G12's two MLP-norm arms on the zero-skip trunk):
-- **Pure analytical `k(t)·x_t` start + `c_in(t)` readout (zero epilogue slice taps)** and/or **bounded `in_gain(t)` + `out_gain(t)` from `z`** (no skips, no epilogue taps; keeps the slice strictly inside unit-to-`≤ 1.2` RMS, avoiding the `2·x_t` low-`t` inflation of `c(t)` and the `4×` tap pileup).
-- **Target geometry & end-of-`t` learning (`t = 0.05` and `t = 0.95`):** revisit whether Ostris's `T = x_t − v` (whose magnitude doubles toward `t = 0`, RMS `1.0 → 2.24`) should be replaced or re-derived into a unit-RMS / `[-1, 1]`-friendly geometric target (or standard `x0` / velocity / unit-orthogonal `w = βx − αε` with explicit `t`-weighting) so the model does not fight slice scale at the two ends of `t`.
-State: active follow-up after G12's two MLP-norm arms.
+*Measured* (2026-11-29, log `2026-11-29-k3-geometry-and-loss`, 6k single-run cooldown on zero-skip trunk `trunk-6k`):
+- **`arm/k3-wiener-notaps`** (analytical `k(t)·x_t` start with slice RMS `α(t) ∈ [0, 1]` + `c_in(t)` readout, zero taps, zero new params): removes the `k3-wiener-taps` low-`t` pileup and edges `trunk-6k` on both sets (`−0.00018` HO / `−0.00011` LU, R² `0.63562 / 0.61708`, winning `t = 0.65–0.95` on both sets).
+- **`arm/k3-unit-w-loss`** (same model trained on unweighted unit-RMS `w` MSE `((1 − t)² + t²)·‖F − T‖²`): lowers both ends (`t = 0.05–0.15` and `t = 0.85–0.95`) on both sets while trading `+0.0019–0.0022` in `t = 0.45–0.65` (`+0.00047` HO / `+0.00012` LU overall on uniform velocity MSE), proving the ends are gradient-starved rather than numerically blocked.
+- **`arm/k3-bounded-inout`** (zero-init Usui `[2, 32]` bounded `in_gain ∈ (0, 2k(t))`, `out_gain ∈ (0, 4c_in(t))`): pushes `in_gain` to `1.30–1.84× k(t)` (`1.79–1.84` at low `t`, `0.10` at `t = 0.95`) and shrinks `out_gain` to `0.34–0.86× c_in(t)`, achieving the best `t = 0.75–0.95` scores (`−0.0023` HO at `t = 0.95`, `−0.0032` LU at `t = 0.75`), but early moving-scale drag (`+0.008` at 1k) leaves it `+0.00084` HO / `+0.00045` LU behind overall at 6k.
+State: ready for maintainer decision (merge `arm/k3-wiener-notaps`, test an analytical distillation of the learned `in_gain`/`out_gain` curve, or close K3 on `c(t)·x_t` and move to G10 conv redesign).
 
 ---
 

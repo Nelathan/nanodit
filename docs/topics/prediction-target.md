@@ -313,6 +313,20 @@ t the input is nearly the image and dominates the read in every block, deeper mo
 sits at the writes' scale, taken under it in the first blocks. The blocks write at one scale, and out_gain sets
 what that scale means on F.
 
+**Zero-skip blockwise-adaLN reads** (`log/2026-11-28-skips-and-k3-taps.md`, `log/2026-11-29-k3-geometry-and-loss.md`,
+6k single-run cooldown on `trunk-6k` `main` `496ed60`):
+- **Analytical `k(t)·x_t` start + `c_in(t)` readout, zero taps (`arm/k3-wiener-notaps`):** removes the `4.09×` low-`t`
+  pileup of `arm/k3-wiener-taps` and edges `trunk-6k` on both sets (`−0.00018` HO / `−0.00011` LU, R² `0.63562 / 0.61708`),
+  winning `t = 0.65–0.95` on both sets while holding the slice start RMS strictly in `[0, 1]` (`α(t)`).
+- **Unweighted unit-RMS `w` MSE (`arm/k3-unit-w-loss`):** weighting `‖F − T‖²` by `((1 − t)² + t²) = 1/c_in(t)²` gives
+  `2×` relative gradient weight to `t = 0, 1` vs `t = 0.5`; both ends improve on both sets (`−0.0004, −0.0009` at
+  `t = 0.05–0.15` HO; `−0.0008, −0.0018` at `t = 0.85–0.95` HO) while mid-`t` (`0.45–0.65`) trades `+0.0019–0.0022`,
+  confirming the ends are gradient-starved rather than numerically unreachable.
+- **Bounded learned `in_gain(t) ∈ (0, 2k(t))` and `out_gain(t) ∈ (0, 4c_in(t))` from `z` (`arm/k3-bounded-inout`):**
+  pushes `in_gain` to `1.30–1.84× k(t)` (`1.79–1.84` at `t ≤ 0.25`, `0.10` at `t = 0.95`) and shrinks `out_gain` to
+  `0.34–0.86× c_in(t)` (best `t = 0.75–0.95` scores: `−0.0023` HO at `t = 0.95`, `−0.0032` LU at `t = 0.75`), but moving
+  global I/O scales during early steps (`+0.008` at 1k) leaves it `+0.00084` HO / `+0.00045` LU behind at 6k.
+
 ## K2. An anisotropic target (AnisoFlow)
 
 Source: Zirvi, Chen et al., "Learning Anisotropic Prediction Targets for Flow Models", https://hanshengchen.com/anisoflow/.
