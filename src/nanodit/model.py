@@ -107,6 +107,18 @@ def hold(meta: Tensor) -> Tensor:
     return F.rms_norm(meta, (meta.shape[-1],))
 
 
+class SplitRMSNorm(nn.Module):
+    """RMSNorm over the full stream width with two learned scales: one for the slice, one for the meta channels."""
+
+    def __init__(self):
+        super().__init__()
+        self.weight = nn.Parameter(torch.ones(2))
+
+    def forward(self, x: Tensor) -> Tensor:
+        scale = torch.cat([self.weight[0].expand(TOKEN_DIM), self.weight[1].expand(x.shape[-1] - TOKEN_DIM)])
+        return F.rms_norm(x, (x.shape[-1],), scale)
+
+
 class Block(nn.Module):
     """A conv block mixes tokens by LFM2's gated short conv, a 3x3 conv over groups of CONV_GROUP channels on the
     token grid between two per-channel gates, and writes all channels. An attention block mixes with gated
@@ -136,7 +148,7 @@ class Block(nn.Module):
             self.cross_kv = nn.Linear(SEQ_DIM, 2 * self.kv_heads * HEAD_DIM, bias=False)  # the caption's keys and values
             self.cross_k_norm = nn.RMSNorm(HEAD_DIM)  # its gain is the only place the caption keys' temperature against the image keys' lives
             self.null_key = nn.Parameter(torch.zeros(self.kv_heads, HEAD_DIM))  # b = 0 at init: a head's openness starts as σ(lse)
-        self.mlp_norm = nn.RMSNorm(width)
+        self.mlp_norm = SplitRMSNorm()
         self.w_gate = nn.Linear(width, hidden, bias=False)
         self.w_up = nn.Linear(width, hidden, bias=False)
         self.w_down = nn.Linear(hidden, width, bias=False)

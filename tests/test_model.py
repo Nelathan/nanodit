@@ -206,6 +206,21 @@ def test_a_branch_adds_at_most_its_gate_however_large_its_weights(model, prompt)
     assert torch.allclose(model(x, t, prompt), base, atol=1e-3)  # the post-norm removes the weights' scale
 
 
+def test_mlp_norm_scales_slice_and_meta_separately_over_shared_rms(model):
+    norm = model.blocks[0].mlp_norm
+    assert norm.weight.shape == (2,) and torch.equal(norm.weight, torch.ones(2))
+    torch.manual_seed(0)
+    h = torch.randn(2, 4, model.width)
+    norm.weight.data.copy_(torch.tensor([0.25, 2.5]))
+    out = norm(h)
+    rms = h.square().mean(-1, keepdim=True).sqrt()
+    torch.testing.assert_close(out[..., :TOKEN_DIM], 0.25 * h[..., :TOKEN_DIM] / rms)
+    torch.testing.assert_close(out[..., TOKEN_DIM:], 2.5 * h[..., TOKEN_DIM:] / rms)
+    # shared RMS denominator: scaling meta up shrinks the slice output (token-level slice abstention preserved)
+    h_big_meta = torch.cat([h[..., :TOKEN_DIM], 10.0 * h[..., TOKEN_DIM:]], dim=-1)
+    assert norm(h_big_meta)[..., :TOKEN_DIM].abs().max() < 0.2 * out[..., :TOKEN_DIM].abs().max()
+
+
 def build(**kw):
     torch.manual_seed(0)
     return DiT(torch.randn(NULL_TOKENS, SEQ_DIM), depth=4, width=512, **kw)
