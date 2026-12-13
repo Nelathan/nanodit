@@ -31,8 +31,8 @@ entry points to where its evidence lives. The measurements that stood here befor
 
 - The function is tied to the weight norms. Without a ceiling the norms grow without end and the run spikes; inside
   the ball of their init norm the matrices train without spikes (archive 2026-11-12-norm-ceiling).
-- The slice is anchored by the loss, the meta channels only by the hold. The slice is read out raw, with no final
-  norm or projection, so its scale is the prediction's. The meta channels are read through RMS norms, blind to their
+- The slice is anchored by the loss, the meta channels only by the hold. The slice writes are read out unnormed through
+  fixed `c_in(t)` onto `T − c(t)·x_t`, with no final norm or projection, so their scale is anchored to unit-RMS `w`. The meta channels are read through RMS norms, blind to their
   scale, and nothing in the loss holds their size: without the hold after every write it grows with depth, partly as
   a per-image common mode (log 2026-11-21-stream-scale). Under the hold a write's weight against the meta part is its
   gate.

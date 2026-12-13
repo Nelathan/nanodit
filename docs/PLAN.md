@@ -86,12 +86,9 @@ the current 64 tokens. The same data may reach a limit where it stops generalizi
 (2026-11-05). The second image dataset (B6), when it comes: Fine-T2I is the candidate found (REFERENCES,
 Data); it streams, so it would be encoded shard by shard as text-to-image-2M was.
 
-### C2. Warmup and the fallback lr at the chosen Usui lr
+### C2. Usui lr, warmup, and fallback lr under `usuitrack` 0.3.0 (`max_norm`)
 
-*Decided* (2026-11-27, archive 2026-11-27-usui-fixed-bounds-and-conv): `usui_lr = 0.01` under `step_rule="fixed"`, with
-`5000` constant-lr steps plus a `1000`-step cosine cooldown to `1e-5` as the short-run benchmark (judged on annealed
-loss; `log/2026-11-27-usui-fixed-bounds-and-conv.md`). Open: the warmup length, the fallback lr at `usui_lr = 0.01`,
-and whether `0.01` (or higher) holds its lead over a full one-pass (32k-step) run + anneal.
+*Measured* (2026-11-27, archive `2026-11-27-usui-fixed-bounds-and-conv`): under the old `step_rule="fixed"`, `usui_lr = 0.01` won the 5k + 1k anneal sweep (fleet `relative_step ≈ 0.0064` rad: `0.0029–0.0046` on tracked Linears, `0.010` on full-space `conv_weight` and `ada_blocks`). Under `usuitrack >= 0.3.0` (`max_norm = √fan_out`), every matrix steps by `usui_lr` radians uniformly regardless of shape or rank. Open: re-center `usui_lr` on `usuitrack` 0.3.0 (starting around `0.006–0.01`), check warmup length (default `300`) and `fallback_lr`, and verify the chosen lr holds over a full one-pass (32k-step) run + anneal.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
@@ -170,8 +167,8 @@ is not read. Settle: read it and sort every record into the ledger.
 SwiGLU at 4 × width (SPEC §3) against ReLU² at equal parameters (`6 ×` hidden) and smaller width (`4 ×`), and
 pre-activation-capped SwiGLU (SiTU-GLU). Grounded in CP-MLPs (`arXiv:2611.13647`, `topics/speedrun-ports.md`): untied
 bilinear/GLU units halve required width on quadratic interactions like `x² − y² = (x + y)(x − y)` at `2×` input weights,
-so width-matched and param-matched comparisons separate expressivity from parameter budget. Settle: arms after G12 + K3
-close, read on annealed loss and img/s.
+so width-matched and param-matched comparisons separate expressivity from parameter budget. Settle: arms after G10
+conv redesign, read on annealed loss and img/s.
 
 ---
 
@@ -184,7 +181,7 @@ found as strong as model size (XL/2 against XL/8). Not measured here.
 
 The other direction (2026-11-05): a patch embed over 4× the latent area (`pixel_unshuffle(16)`, 512-d
 tokens), so the latent fills half of the 1024-wide stream and the slice readout is 512 channels; 16 tokens at 128 px, 64
-at 256 px. With it, whether the patch embed writes only the meta channels (now the trunk design, SPEC §3: `c(t)·x_t` on
+at 256 px. With it, whether the patch embed writes only the meta channels (now the trunk design, SPEC §3: `k(t)·x_t` on
 the slice, learned Linear on meta) or all channels. A model change, so a fresh run, not a continuation (archive 2026-11-05, continuation lr).
 
 Decided 2026-11-05: try it, if the cost is not too bad. A patch embed that just fills in the missing columns as meta
@@ -224,8 +221,8 @@ model).
 
 ### G8. What the norm ceiling leaves open
 
-Every Usui matrix takes the `fixed` step inside its absolute Frobenius ceiling `√fan_out` (SPEC §6; archives
-2026-11-12-norm-ceiling, 2026-11-27-usui-fixed-bounds-and-conv).
+Every Usui matrix steps at `lr · max_norm` inside its radial Frobenius ceiling `max_norm = √fan_out` (SPEC §6;
+archives 2026-11-12-norm-ceiling, 2026-11-27-usui-fixed-bounds-and-conv).
 The sandwich norm was necessary against the loss spikes (2026-11-06); no arm checks it again.
 Open:
 - Whether a learned scalar gain per bounded matrix (direction bounded, gain on the fallback) helps: some scale is free in
@@ -267,16 +264,7 @@ Open:
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, queued after G12 + K3.
-
-### G12. Block MLP normalization as two parallel streams
-
-Mirrored skips and sparse meta taps are *Decided* and removed (archive `2026-11-28-remove-mirrored-skips`).
-*Measured* (2026-11-28, log `2026-11-28-mlp-norm`, 5k + 1k anneal on blockwise adaLN): bare `nn.RMSNorm(width, elementwise_affine=False)` (`arm/mlp-norm-bare`, `+1.3–1.4%` img/s) loses `+0.00033` HO / `+0.00116` LU because one shared 768-channel RMS divisor forces slice and meta onto the same scale (collapsing `w_down` stable rank `0.035 → 0.021`); removing `mlp_norm` (`arm/mlp-norm-none`, `+2.5%` img/s, zero spikes) loses `+0.00113` HO / `+0.00166` LU because the quadratic SwiGLU write loses per-token magnitude normalization.
-*Measured* (2026-11-29, log `2026-11-29-mlp-2stream-norm`, 6k single-run cooldown on zero-skip trunk `trunk-6k`):
-- **`arm/mlp-norm-2scalar`** (`SplitRMSNorm`: shared 768-channel RMS + 2 fallback scalars `[s_slice, s_meta]` per block, `48` params vs `18,432`): closes the entire gap of `mlp-norm-bare`, landing level with `trunk-6k` (`+0.00014` HO, `−0.00024` LU, `w_down` SR `0.0382 / 0.0423` vs `0.0346 / 0.0360`, idle throughput parity `472.6` vs `473.2 img/s`) with `s_slice ≈ 0` across pure-meta blocks `3–8`.
-- **`arm/mlp-pre-wdown-norm`** (bare `F.rms_norm` on the SwiGLU hidden vector before `w_down`, zero post-norm): loses `+0.00423` HO / `+0.00419` LU despite `+1.2%` idle throughput (`478.9 img/s`) because normalizing *after* `silu(w_gate y) * w_up y` re-inflates quiet tokens to unit RMS and destroys per-token MLP abstention.
-State: ready for maintainer closure (merge `arm/mlp-norm-2scalar` to drop `18,432 → 48` fallback params, or keep `nn.RMSNorm(768)`).
+  State: open, next active topic after trunk re-baseline on `usuitrack` 0.3.0.
 
 ---
 
@@ -389,35 +377,6 @@ target, what a4 does with it, AnisoFlow, what of the thread does not apply).
 Per-direction mixes of x0 and velocity targets, claimed to help in pixel space and not on SD-VAE latents; Primal 2x2
 tokens sit nearer pixel space. Settle: the spectrum of the 128-d token covariance first, then the paper. State: not
 read.
-
-### K3. The slice's start and the input's gain on it by t
-
-The slice starts at c(t)·x_t, near zero at high t, and every branch reads it raw. *Measured* (log
-2026-11-24-stream-by-t): above t 0.8 the slice stays near zero through half the depth; the outermost mirrored skips
-take the early slice back off into the last blocks (log 2026-11-24-skip-scalars-chain). *Hypothesis*: the blocks read
-the noisy latent too small at high t and the skips spend themselves adding and removing gain. The candidate starts the
-slice at c_in(t)·x_t, c_in = 1/√((1−t)²+t²), and adds (c(t) − c_in(t))·x_t at the read-out, so F's linear part stays
-c(t)·x_t. *Measured* (log 2026-11-24-c-in): level overall, ahead in t 0–0.1 and behind in t 0.9–1 at every score;
-F's linear part stays right. *Measured* (log 2026-11-25-c-in-skip-writes): on c_in the mirrored skips add 0.24 to
-0.41 of the start back into blocks 18–22 and the last two blocks take it off; with the skips carrying only the early
-slice's writes (`arm/c-in-skip-writes`) the second half carries none of it, the low-t gain stays, the top of t is
-still behind on Lunara at 6000 and the first half's writes grow to 0.14–0.83 into blocks 3–9. *Hypothesis*: the start's size is the
-lever both ways, under c(t) about 2·x_t at low t drowns the blocks' writes, under c_in x_t at unit RMS at high t is
-nearly pure noise in the raw read. *Measured* (log 2026-11-25-c-in-capped): the start at min(c(t), c_in(t))·x_t
-(`arm/c-in-capped`), c_in below t ≈ 0.4 and main's above, is behind overall (+0.0010 / +0.0009), back at the
-reference at the top of t, with half the low-t gain and behind by about 0.003 in t 0.2–0.5. c_in and skip-writes are level
-with main's c(t) start overall, the capped start behind. Not run: a slice starting empty, x_t only in the meta channels; the hold norms each token, so the blocks would lose x_t's per-token amplitude.
-*Hypothesis* (topic, K3 section): the target is `c(t)·x_t + c_in(t)·w`, w of unit scale at every t; every start
-fixes one gain of the input on the canvas for all t, and low t wants the image kept, high t the noise off. Prior a6
-arms (`c_in` readout, input gains, clean estimate, and raw-start 26-curve reads) are kept in `topics/prediction-target.md`
-with their final checkpoints held until K3 closes.
-*Measured* (2026-11-28, log `2026-11-28-skips-and-k3-taps`, 5k + 1k anneal on blockwise adaLN without skips):
-`arm/k3-wiener-taps` (`k(t)·x_t` start dropping noise to 0 at `t = 1`, 3 bounded `t`-conditioned epilogue slice taps at blocks `14, 18, 22`, `c_in(t)` readout) protects `t = 0.95` (`−0.0011` HO / `−0.0005` LU vs `main`) and leads all arms on HO across `t = 0.75–0.95` (highest HO R² `0.63558`), but its 3 taps push strongly positive at low `t` (`G(t)·k(t) = 4.09×` at `t = 0.15`), losing `+0.00066` HO / `+0.00125` LU against `arm/no-skips` overall at 6k annealed.
-*Measured* (2026-11-29, log `2026-11-29-k3-geometry-and-loss`, 6k single-run cooldown on zero-skip trunk `trunk-6k`):
-- **`arm/k3-wiener-notaps`** (analytical `k(t)·x_t` start with slice RMS `α(t) ∈ [0, 1]` + `c_in(t)` readout, zero taps, zero new params): removes the `k3-wiener-taps` low-`t` pileup and edges `trunk-6k` on both sets (`−0.00018` HO / `−0.00011` LU, R² `0.63562 / 0.61708`, winning `t = 0.65–0.95` on both sets).
-- **`arm/k3-unit-w-loss`** (same model trained on unweighted unit-RMS `w` MSE `((1 − t)² + t²)·‖F − T‖²`): lowers both ends (`t = 0.05–0.15` and `t = 0.85–0.95`) on both sets while trading `+0.0019–0.0022` in `t = 0.45–0.65` (`+0.00047` HO / `+0.00012` LU overall on uniform velocity MSE), proving the ends are gradient-starved rather than numerically blocked.
-- **`arm/k3-bounded-inout`** (zero-init Usui `[2, 32]` bounded `in_gain ∈ (0, 2k(t))`, `out_gain ∈ (0, 4c_in(t))`): pushes `in_gain` to `1.30–1.84× k(t)` (`1.79–1.84` at low `t`, `0.10` at `t = 0.95`) and shrinks `out_gain` to `0.34–0.86× c_in(t)`, achieving the best `t = 0.75–0.95` scores (`−0.0023` HO at `t = 0.95`, `−0.0032` LU at `t = 0.75`), but early moving-scale drag (`+0.008` at 1k) leaves it `+0.00084` HO / `+0.00045` LU behind overall at 6k.
-State: ready for maintainer decision (merge `arm/k3-wiener-notaps`, test an analytical distillation of the learned `in_gain`/`out_gain` curve, or close K3 on `c(t)·x_t` and move to G10 conv redesign).
 
 ---
 

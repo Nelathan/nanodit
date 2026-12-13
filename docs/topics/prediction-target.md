@@ -327,6 +327,9 @@ what that scale means on F.
   `0.34–0.86× c_in(t)` (best `t = 0.75–0.95` scores: `−0.0023` HO at `t = 0.95`, `−0.0032` LU at `t = 0.75`), but moving
   global I/O scales during early steps (`+0.008` at 1k) leaves it `+0.00084` HO / `+0.00045` LU behind at 6k.
 
+**Closure (2026-12-13, `archive/2026-12-13-k3-wiener-notaps.md`):** K3 closed on `arm/k3-wiener-notaps` (`k(t)·x_t`
+start + `c_in(t)` readout, zero taps, zero new params; merged `0d72ccc`). Old K3 checkpoints were pruned; logs remain.
+
 ## K2. An anisotropic target (AnisoFlow)
 
 Source: Zirvi, Chen et al., "Learning Anisotropic Prediction Targets for Flow Models", https://hanshengchen.com/anisoflow/.

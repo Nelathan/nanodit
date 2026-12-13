@@ -51,14 +51,14 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 | Sink | A learned null key per key/value head with value 0, met by the query before RoPE: a head with logit b on it writes σ(lse − b) times its normed read, so it can write nothing |
 | Caption refiner | Two blocks over the caption's token states alone, at their native 512, before any attention block reads them. The states enter RMS-normed to unit RMS, and each branch reads the state RMS-normed without a gain: self-attention (8 heads of 64, QK RMSNorm, no RoPE, padding masked) then SwiGLU (hidden 4 × 512), each branch with a branch norm and a zero-initialised per-channel gate; no t and no image tokens, so they run once per sample |
 | QK norm | RMSNorm on Q and K |
-| Branch norm | Sandwich norm (LFM3) on the MLP branch: an RMSNorm with a learned gain on its output, before its gate and the residual add, so it adds at most the gate times a vector of unit RMS before the gain. The mixers have their norm before the output Linear instead, so a small read makes a small write: the conv's on its read (Mixer), attention's per head (Attention) |
+| Branch norm | Sandwich norm (LFM3) on the MLP branch: `SplitRMSNorm`, one shared full-width RMS denominator with two learned scalars `[s_slice, s_meta]` (initialized to `ones(2)`, 48 fallback parameters at depth 24) before its gate and the residual add, decoupling slice and meta write scales while preserving token-level slice abstention. The mixers have their norm before the output Linear instead, so a small read makes a small write: the conv's on its read (Mixer), attention's per head (Attention) |
 | Output gate | Krea-style sigmoid gate on the attention output: `o = attn(·) ⊙ σ(W_g h)` |
 | Position | 2D axial RoPE on the first quarter of the frequencies per axis, the rest position-free; the convs carry local position |
 | MLP | SwiGLU, hidden 4 × width |
 | Modulation | Blockwise bottleneck adaLN: a shared bottleneck (`SiLU`, `Linear width → 32`, RMS-normed without a gain) maps the conditioning vector to a unit-RMS `z` `[B, 32]`; a 3-D stacked parameter `ada_blocks` `[depth, 4 × width, 32]` projects `z` to each block's own four per-channel rows (mixer scale, mixer gate, MLP scale, MLP gate), per image and not per token, with no shift. Read gains are bounded in `(0, 4)` as `(1 + tanh(0.5 · scale))²` (`1` at `0`, unit slope at `0`); write gates are bounded in `(−1, 1)` as `tanh(gate)` |
 | Stream | Two parts: the slice, the first 128 channels, which the output reads, and the meta channels, the rest. A branch reads the slice raw and the meta channels as held, at unit RMS; a write adds to both, and the meta channels are normed back to unit RMS after it, so the meta part cannot grow and a write's weight against it is its gate |
 | Conditioning vector | `c = MLP_t(sinusoid(t))` |
-| Output | The slice after the last block, unpatchified: no final norm, modulation or linear. The patch embed concatenates: the slice starts at the linear skip c(t)·x_t, c(t) = 2(1 − t)² / ((1 − t)² + t²), the best linear prediction of the target from x_t for unit-variance latents; a Linear 128 → width − 128 of the raw patch, held at unit RMS, fills the meta channels. |
+| Output | `F = c(t)·x_t + c_in(t)·unpatchify((slice − s_0).float())`, where `c(t) = 2(1 − t)² / ((1 − t)² + t²)` is the best linear prediction of `T` from `x_t` and `c_in(t) = 1 / √((1 − t)² + t²)` scales unit-RMS orthogonal writes; `s_0` is subtracted in model dtype before `.float()` so step-0 forward and backward cancel identically in bf16. No final norm, modulation, or linear. The patch embed concatenates: the slice starts at the unit-variance linear clean estimate `s_0 = k(t)·x_t`, `k(t) = (1 − t) / ((1 − t)² + t²)` (RMS `α(t) ∈ [0, 1]`, `0` at `t = 1`); a Linear 128 → width − 128 of the raw patch, held at unit RMS, fills the meta channels. |
 | Size | Parameter counts by width and depth: `scripts/count_params.py` |
 
 ## 4. Objective: x0 velocity
@@ -75,7 +75,7 @@ Default: fan-in normal, `std = 1/√fan_in`.
 
 | Role | Init | Optimizer (§6) |
 |---|---|---|
-| Patch embed 128→(width − 128) | fan-in normal, zero bias; the first 128 channels are the raw patch, no parameters | Usui |
+| Patch embed 128→(width − 128) | fan-in normal, zero bias; the first 128 channels start at `k(t)·x_t`, no parameters | Usui |
 | Timestep MLP | fan-in normal | Usui |
 | Null tokens | EmbeddingGemma 2's `<bos>` and `<eos>` states of the empty caption, learned from there | fallback |
 | Q, K, V (fused, GQA), the caption's k, v, the refiner's Linears | fan-in normal | Usui |
@@ -87,9 +87,9 @@ Default: fan-in normal, `std = 1/√fan_in`.
 | Blockwise adaLN bottleneck (`ada_proj`: `width → 32`) | fan-in normal weight, zero bias | Usui (weight, full space); fallback (bias) |
 | Blockwise adaLN per-block projections (`ada_blocks` `[depth, 4 × width, 32]`) | zero | Usui (full space, per-block ceiling `√(4 × width)`) |
 | Refiner gates | zero | fallback |
-| Branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
+| MLP `SplitRMSNorm` 2-scalar gains, refiner branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
 
-At step 0 the zero `ada_blocks` and zero refiner gates make every block and every refiner block the exact identity (read gain `(1 + tanh(0))² = 1`, write gate `tanh(0) = 0`), so `F = c(t)·x_t`.
+At step 0 the zero `ada_blocks` and zero refiner gates make every block and every refiner block the exact identity (read gain `(1 + tanh(0))² = 1`, write gate `tanh(0) = 0`), so `slice − s_0 = 0` and `F = c(t)·x_t`.
 
 ## 6. Optimizer: UsuiTrack
 

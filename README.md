@@ -57,18 +57,19 @@ stream carries the latent itself.
 
 - **Tokens and stream.** Primal VAE encodes an image into a 2-channel latent at half resolution; the DiT cuts it into
   8×8 patches, 128 numbers each (64 tokens at 128 px). The stream is 768 wide: the first 128 channels (the *slice*)
-  start at the linear skip `c(t)·x_t` — the best linear prediction of the target from the noisy patch — and the other
-  640 (the *meta* channels) are a linear projection of the raw patch, held at unit RMS. Every branch reads the slice
-  raw and the meta channels as they are held; after every write, the meta channels are normed back to unit RMS
-  so they cannot grow with depth, while the slice accumulates raw corrections. The prediction is read
-  straight off the first 128 channels after the last block, with no final layer. Every block starts closed
-  (zero gates), so the untrained model starts at the best linear prediction `c(t)·x_t`.
+  start at the unit-variance linear clean estimate `s_0 = k(t)·x_t` (RMS `α(t) ∈ [0, 1]`, dropping noise to `0` at
+  `t = 1`) and the other 640 (the *meta* channels) are a linear projection of the raw patch, held at unit RMS. Every
+  branch reads the slice raw and the meta channels as they are held; after every write, the meta channels are normed
+  back to unit RMS so they cannot grow with depth, while the slice accumulates raw writes. The prediction is read out
+  as `F = c(t)·x_t + c_in(t)·unpatchify(slice − s_0)` with no final layer. Every block starts closed (zero gates), so
+  the untrained model starts at the best linear prediction `c(t)·x_t`.
 - **Blocks.** A period of four repeats six times: conv, conv, attention, conv. Each block is a mixer (across tokens)
   then a SwiGLU MLP (per token), each reading the split stream scaled per image by the timestep and written back
   through a per-image gate (blockwise bottleneck adaLN: a shared 32-d bottleneck from the timestep MLP feeding one
   Usui-bounded projection per block, with bounded read gains in `(0, 4)` and `tanh` write gates in `(−1, 1)`).
-  Each branch is normed before it writes, so a small read makes a small write: the MLP's output passes an RMS norm
-  before its gate (sandwich norm), the conv's norm is on its read and attention's is per head.
+  Each branch is normed before it writes, so a small read makes a small write: the MLP's output passes `SplitRMSNorm`
+  (shared full-width RMS with 2 learned scalars `[s_slice, s_meta]`) before its gate, the conv's norm is on its read
+  and attention's is per head.
   The conditioning vector is the timestep alone; there is no shift, only scale and gate.
 - **The conv mixer** is LFM2's gated short conv: from the block's input, three projections B, C and v; a 3×3
   convolution over groups of 128 channels on the token grid reads B ⊙ v; its result, normalized, times C goes through an output projection
