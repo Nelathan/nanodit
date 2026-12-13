@@ -77,6 +77,17 @@ def linear_skip(t: Tensor) -> Tensor:
     return 2 * (1 - t) ** 2 / ((1 - t) ** 2 + t**2)
 
 
+def clean_skip(t: Tensor) -> Tensor:
+    """k(t) = (1 - t) / ((1 - t)² + t²): the best linear estimate of clean x from x_t for unit-variance latents,
+    1 at t = 0 and 0.5, 0 at t = 1; k(t)·x_t has RMS α(t) = (1 - t) / √((1 - t)² + t²) ∈ [0, 1]."""
+    return (1 - t) / ((1 - t) ** 2 + t**2)
+
+
+def c_in(t: Tensor) -> Tensor:
+    """1 / √((1 - t)² + t²): scales unit-RMS orthogonal writes onto the residual target T - c(t)·x_t = c_in(t)·w."""
+    return ((1 - t) ** 2 + t**2).rsqrt()
+
+
 def timestep_sinusoid(t: Tensor) -> Tensor:
     freqs = torch.exp(-math.log(10000.0) * torch.arange(TIME_DIM // 2, device=t.device) / (TIME_DIM // 2))
     args = 1000.0 * t[:, None] * freqs  # t in [0, 1]
@@ -162,7 +173,7 @@ class Block(nn.Module):
         alpha_a = torch.tanh(gate_a)
         alpha_m = torch.tanh(gate_m)
 
-        # the branch reads the stream as it is: the slice raw at the prediction's scale, the meta channels held at
+        # the branch reads the stream as it is: the slice raw (k(t)·x_t + writes), the meta channels held at
         # unit RMS, so the slice's share of the read is set by the slice alone
         y = x * gain_a[:, None]
         if self.is_conv:
@@ -255,7 +266,7 @@ class DiT(nn.Module):
         assert "attn" in mixers, "the caption reaches the network only through attention"
         self.width = width
         self.null_tokens = nn.Parameter(null_tokens.detach().clone().float())  # [NULL_TOKENS, 512]
-        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry c(t) times the patch
+        self.patch_embed = nn.Linear(TOKEN_DIM, width - TOKEN_DIM)  # fills the meta channels; the first TOKEN_DIM carry k(t) times the patch
         self.time_mlp = nn.Sequential(nn.Linear(TIME_DIM, width), nn.SiLU(), nn.Linear(width, width))
         # Per-block bottleneck adaLN: c [B, width] -> unit-RMS z [B, ADA_DIM] -> [B, depth, N_MOD, width].
         # Stacked as a 3-D [depth, N_MOD * width, ADA_DIM] full-rank Usui parameter (zero unbounded per-block tables).
@@ -302,8 +313,11 @@ class DiT(nn.Module):
         mod = self.modulation(t)
         rope = rope_angles(h, w, x.device)
 
-        # the slice starts at the best linear prediction c(t)·x_t; the meta channels embed x_t itself
-        tokens = torch.cat([linear_skip(t).to(dtype)[:, None, None] * tokens, hold(self.patch_embed(tokens))], dim=-1)
+        # the slice starts at the best linear clean estimate k(t)·x_t (RMS α(t) ∈ [0, 1]); meta embeds x_t itself
+        s0 = clean_skip(t).to(dtype)[:, None, None] * tokens
+        tokens = torch.cat([s0, hold(self.patch_embed(tokens))], dim=-1)
         for i, block in enumerate(self.blocks):
             tokens = block(tokens, mod[:, i], rope, text_tokens, prompt.mask, h, w)
-        return unpatchify(tokens[..., :TOKEN_DIM], h, w).float()
+        # subtract s0 in model dtype before .float() so step-0 forward and backward cancel identically in bf16
+        writes = unpatchify((tokens[..., :TOKEN_DIM] - s0).float(), h, w)
+        return linear_skip(t)[:, None, None, None] * x.float() + c_in(t)[:, None, None, None] * writes

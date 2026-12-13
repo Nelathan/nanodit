@@ -6,7 +6,7 @@ import torch.nn.functional as F
 
 from conftest import PAIR, needs_cuda, open_gates
 from nanodit.data import pad_sequences
-from nanodit.model import ADA_DIM, Block, CONV_GROUP, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, hold, linear_skip, patchify, rope_angles, unpatchify
+from nanodit.model import ADA_DIM, Block, CONV_GROUP, DiT, GATE_ROWS, HEAD_DIM, N_MOD, NULL_TOKENS, Prompt, SEQ_DIM, TOKEN_DIM, apply_rope, c_in, clean_skip, hold, linear_skip, patchify, rope_angles, unpatchify
 
 
 @pytest.mark.parametrize("size, tokens", [(128, 64), (256, 256)])
@@ -35,9 +35,12 @@ def test_patchify_places_each_latent_pixel_in_its_token_and_channel():
 
 
 def test_output_is_the_linear_prediction_at_init(model, prompt):
-    """The stream's first 128 channels start as c(t)·x_t and the zero gates add nothing, so F = c(t)·x_t."""
+    """The stream's first 128 channels start as k(t)·x_t and the zero gates add nothing, so writes = 0 and F = c(t)·x_t."""
     x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
-    assert torch.allclose(model(x, t, prompt), linear_skip(t)[:, None, None, None] * x, rtol=1e-6)
+    expected = linear_skip(t)[:, None, None, None] * x
+    assert torch.allclose(model(x, t, prompt), expected, rtol=1e-6)
+    # s0 is subtracted in model dtype before .float(), so bf16 init cancels bitwise to fp32 c(t)·x_t
+    assert torch.equal(copy.deepcopy(model).bfloat16()(x, t, prompt), expected)
 
 
 def test_the_linear_skip_is_the_regression_of_the_target_on_the_input():
@@ -55,12 +58,21 @@ def test_patch_embed_fills_the_meta_channels_only(model):
     assert model.patch_embed.weight.shape == (512 - TOKEN_DIM, TOKEN_DIM) and (model.patch_embed.bias == 0).all()
 
 
-def test_output_is_the_first_channels_of_the_stream(model, prompt):
+def test_output_reads_c_in_scaled_writes_over_linear_skip(model, prompt):
     open_gates(model)
     seen = {}
+    model.blocks[0].register_forward_pre_hook(lambda module, args: seen.update(s0=args[0][..., :TOKEN_DIM]))
     model.blocks[-1].register_forward_hook(lambda module, args, out: seen.update(stream=out))
-    out = model(torch.randn(3, 2, 64, 64), torch.rand(3), prompt)
-    assert torch.equal(out, unpatchify(seen["stream"][..., :TOKEN_DIM].float(), 8, 8))
+    x, t = torch.randn(3, 2, 64, 64), torch.rand(3)
+    out = model(x, t, prompt)
+    expected_s0 = clean_skip(t)[:, None, None] * patchify(x)[0]
+    torch.testing.assert_close(seen["s0"], expected_s0)
+    writes = unpatchify((seen["stream"][..., :TOKEN_DIM] - seen["s0"]).float(), 8, 8)
+    assert writes.abs().max() > 0
+    expected = linear_skip(t)[:, None, None, None] * x.float() + c_in(t)[:, None, None, None] * writes
+    assert torch.equal(out, expected)
+    torch.testing.assert_close(clean_skip(torch.tensor([0.0, 0.5, 1.0])), torch.tensor([1.0, 1.0, 0.0]))
+    torch.testing.assert_close(c_in(torch.tensor([0.0, 0.5, 1.0])), torch.tensor([1.0, 2.0**0.5, 1.0]))
 
 
 def test_modulation_starts_at_zero(model):

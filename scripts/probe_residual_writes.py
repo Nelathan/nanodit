@@ -25,7 +25,7 @@ import torch
 from PIL import Image
 
 from nanodit.data import read_rows
-from nanodit.model import GATE_ROWS, TOKEN_DIM, Prompt, linear_skip, unpatchify
+from nanodit.model import GATE_ROWS, TOKEN_DIM, Prompt, c_in, linear_skip, unpatchify
 from nanodit.objective import BAND_NAMES, band_energy, noisy, per_sample_loss, t_uniform, target
 from nanodit.sampler import euler_sample
 from train import Config, embed_prompts, load_decoder, load_run
@@ -52,6 +52,8 @@ class WriteCapture:
         self.blocks = []
 
     def _start(self, b: int, x, mod) -> None:
+        if b == 0:
+            self._s0 = x[..., :TOKEN_DIM]
         self.blocks.append(dict(x=x, mod=mod, writes=[]))
 
     def _write(self, b: int, name: str, out) -> None:
@@ -59,14 +61,16 @@ class WriteCapture:
         write = torch.tanh(record["mod"][:, GATE_ROWS[0 if name == "out" else 1], None]) * out
         record["x"] = block.write(record["x"], write)
         label = ("conv" if block.is_conv else "attn") if name == "out" else "mlp"
-        record["writes"].append((label, record["x"][..., :TOKEN_DIM].float(), write[..., :TOKEN_DIM].float()))
+        record["writes"].append((label, (record["x"][..., :TOKEN_DIM] - self._s0).float(), write[..., :TOKEN_DIM].float()))
 
     def _check(self, b: int, out) -> None:
         assert torch.equal(self.blocks[-1]["x"], out), f"block {b}: the re-added writes do not give the block's output"
 
-    def partials(self, h: int, w: int) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
+    def partials(self, x_t: torch.Tensor, t: torch.Tensor, h: int, w: int) -> list[tuple[str, torch.Tensor, torch.Tensor]]:
         """(label, F_k [B, 2, H, W], write on the image channels [B, 2, H, W]) after every write, in order."""
-        return [(f"{b}.{name}", unpatchify(res, h, w), unpatchify(write, h, w))
+        base = linear_skip(t)[:, None, None, None] * x_t
+        scale = c_in(t)[:, None, None, None]
+        return [(f"{b}.{name}", base + scale * unpatchify(res, h, w), unpatchify(write, h, w))
                 for b, record in enumerate(self.blocks) for name, res, write in record["writes"]]
 
 
@@ -82,7 +86,7 @@ def eval_reads(model, capture, x, prompt, noise, ts, device) -> list[dict]:
             capture.reset()
             model(x_t, t, prompt.rows(i, i + BATCH).to(device, torch.float32))
             T = target(xb, eb, x_t)
-            rows = [("input", linear_skip(t)[:, None, None, None] * x_t, torch.zeros_like(x_t))] + capture.partials(x.shape[-2] // 8, x.shape[-1] // 8)
+            rows = [("input", linear_skip(t)[:, None, None, None] * x_t, torch.zeros_like(x_t))] + capture.partials(x_t, t, x.shape[-2] // 8, x.shape[-1] // 8)
             for label, Fk, write in rows:
                 s = sums.setdefault(label, dict(loss=0.0, write_rms=0.0, error_bands=torch.zeros(len(BAND_NAMES), device=device)))
                 s["loss"] += per_sample_loss(Fk, xb, eb, x_t).sum().item()
@@ -119,8 +123,9 @@ def sample_reads(model, capture, decoder, prompt: Prompt, cfg: Config, out_dir: 
 
         trajectory.append((1 - t) * x_t[:n] + t * combine(out))
         if step in SAMPLE_STEPS:
-            init_slice = linear_skip(args[1].float())[:, None, None, None] * x_t
-            partials = [("input", init_slice, None)] + capture.partials(side // 8, side // 8)
+            t_vec = args[1].float()
+            init_slice = linear_skip(t_vec)[:, None, None, None] * x_t
+            partials = [("input", init_slice, None)] + capture.partials(x_t, t_vec, side // 8, side // 8)
             x0 = [(label, (1 - t) * x_t[:n] + t * combine(Fk)) for label, Fk, _ in partials]
             save_strips(decoder, x0, t, step, out_dir)
 

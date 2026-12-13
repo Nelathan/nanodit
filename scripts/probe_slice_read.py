@@ -2,8 +2,8 @@
 and the rest, the blocks' writes so far, at the score's 10 t on the first rows of the held-out
 set with the score's noise. Per block and t: the RMS of the start and of the writes, the writes' slope on the start (how much
 of the start the blocks have added back), and the cosine of the writes with the part of the target the trunk
-is left, T − c(t)·x_t, the error of the best linear prediction. Whatever scale the
-slice starts at, F's linear part is c(t)·x_t, so the writes are the trunk's running estimate of that part. CPU, fp32:
+is left, T − c(t)·x_t, the error of the best linear prediction. Under the k(t)·x_t start and c_in(t) readout,
+c_in(t)·writes estimates T − c(t)·x_t (so writes targets unit-RMS w = (T − c(t)·x_t) / c_in(t)). CPU, fp32:
 it runs beside a training run.
 
 usage: probe_slice_read.py RUN_DIR STEP ROWS

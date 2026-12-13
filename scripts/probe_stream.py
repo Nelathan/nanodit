@@ -1,4 +1,4 @@
-"""The residual stream's size through depth: after the patch embed (entering block 0: c(t)·x_t on the slice and the held
+"""The residual stream's size through depth: after the patch embed (entering block 0: k(t)·x_t on the slice and the held
 meta channels) and after each block, the RMS of the slice (the first TOKEN_DIM channels) and of the meta channels, at
 the score's 10 t on the first rows of the held-out set with the score's noise; the meta part split into its mean over
 an image's tokens (the common mode) and the rest. STEP 0 reads the model at its init. CPU, fp32: it runs beside a
@@ -13,8 +13,8 @@ import torch
 from safetensors.torch import load_file
 
 from nanodit.data import read_rows
-from nanodit.model import TOKEN_DIM, patchify
-from nanodit.objective import noisy, t_uniform
+from nanodit.model import TOKEN_DIM, c_in, clean_skip, linear_skip, patchify
+from nanodit.objective import noisy, t_uniform, target
 from train import build_model, load_config, checkpoint_dir
 
 PROBE_TS = 10  # the probe's t: the midpoints of equal bins of t
@@ -40,11 +40,15 @@ def main(run_dir: str, step: int, rows: int) -> None:
     for i, block in enumerate(model.blocks):
         hooks.append(block.register_forward_hook(lambda m, i_, o, i=i: reads.setdefault(i, []).append(o)))
     ts = t_uniform(PROBE_TS)
+    target_rms = []
     for t in ts:
-        model(noisy(x, noise, t.expand(rows)), t.expand(rows), prompt)
+        x_t = noisy(x, noise, t.expand(rows))
+        model(x_t, t.expand(rows), prompt)
+        # final slice target: s0 + (T - c(t)*x_t) / c_in(t)
+        s_target = clean_skip(t) * x_t + (target(x, noise, x_t) - linear_skip(t) * x_t) / c_in(t)
+        target_rms.append(rms(patchify(s_target)[0]))
     for h in hooks:
         h.remove()
-    target_rms = [rms(patchify((2 - t) * x - (1 - t) * noise)[0]) for t in ts]
     print(f"{run.name} step {step}, {rows} held-out rows; columns per t: slice RMS / meta RMS / meta common-mode RMS / meta rest RMS")
     print("t      " + "  ".join(f"{t:>23.2f}" for t in ts))
     print("target " + "  ".join(f"{v:23.3f}" for v in target_rms))
