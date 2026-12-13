@@ -122,25 +122,30 @@ How to write them:
 - `main` is the trunk: what SPEC describes, and where every run that counts starts from.
 - No confirmation runs. An arm level within the seed spread is decided on what it shows (cost, simplicity, a prior)
   or waits for a run that answers more than it; a second seed of the same comparison is not spent to firm it up.
-- An arm that changes code lives on a branch `arm/<name>`, reviewed and committed *before* it runs. Never run from
-  uncommitted code and never launch before the subagent review clears: the commit is the run's only description. An
-  arm that is only a config runs from `main`.
+- An arm that changes code lives on a branch `arm/<name>` and is committed *before* it runs so the commit is the run's
+  exact record. An arm that is only a config runs from `main`.
 - Work in the one checkout. No extra worktrees left behind; if one is needed to run an arm while the trunk moves,
   remove it when the run ends.
-- When an arm is read, write its log note, have it reviewed before reporting final conclusions, then either bring it
-  to the maintainer for merging or leave the branch as the record. Delete its config from `configs/` unless it is a
-  reference other arms compare against; the run directory keeps the `config.toml` it ran with.
+- When an arm is read, write its log note, then either bring it to the maintainer for merging or leave the branch as
+  the record. Delete its config from `configs/` unless it is a reference other arms compare against; the run directory
+  keeps the `config.toml` it ran with.
 - `configs/` holds only configs that load on the current code and data.
 - Checkpoints: an arm keeps none once it is scored and probed, unless something continues from it or the maintainer
   named it as an exception. A long run keeps its last. A checkpoint that no longer loads into the model is deleted
   (unless explicitly held as an exception, noted in HANDOVER).
 - Logs are JSONL in the run directory, one object per line; wandb mirrors them (SPEC §8). The JSONL is the record.
 
-## Commits
+## Commits and reviews
 
-Agents own commits. A subagent reviews each unit against SPEC and this file *before* committing; the session judges
-the review and commits. One commit per coherent change: a design change, a probe and a doc correction are separate
-commits. The subject says what changed; a body when intent or impact needs it. Pushing stays with the maintainer.
+Agents own commits. One commit per coherent change: a design change, a probe and a doc correction are separate commits.
+The subject says what changed; a body when intent or impact needs it. Pushing stays with the maintainer.
+
+Match review weight to the risk instead of running a heavy subagent on every commit:
+- **Trivial / mechanical changes** (dependency bumps, config edits, routine doc syncs, already-reviewed merges):
+  self-verify with `git diff`, `git grep`, and `pytest` — no subagent.
+- **Routine checks** (standard code diffs, probes, log tables): use a lighter subagent (`flash` / `flash_lite`).
+- **In-depth / critical work** (new model math, optimizer or training-loop invariants, subtle mechanism reads, or design
+  brainstorming): use `claude -p` via bash for cross-model review or collaboration.
 
 ## Running things
 
