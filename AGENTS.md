@@ -144,7 +144,7 @@ commits. The subject says what changed; a body when intent or impact needs it. P
 
 ## Running things
 
-`uv sync` from the repo root. torch 2.15 comes from the PyTorch cu132 index. `usuitrack` is installed from PyPI
+`uv sync` from the repo root. torch 2.15 comes from the PyTorch cu134 index. `usuitrack` is installed from PyPI
 (`pyproject.toml`, `>=0.3.0`).
 
 Scripts run from the repo root as `uv run python scripts/<name>.py ARGS`; the usage is in each docstring. They import

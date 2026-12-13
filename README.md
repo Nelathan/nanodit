@@ -117,7 +117,7 @@ uv run python -m pytest tests/
 uv run python scripts/train.py configs/a6-1ep.toml
 ```
 
-torch 2.15 comes from the PyTorch cu132 index. UsuiTrack is installed from PyPI (`usuitrack>=0.3.0`). Primal VAE loads via `diffusers` `AutoModel` with
+torch 2.15 comes from the PyTorch cu134 index. UsuiTrack is installed from PyPI (`usuitrack>=0.3.0`). Primal VAE loads via `diffusers` `AutoModel` with
 `trust_remote_code`; EmbeddingGemma 2 via `sentence-transformers`.
 
 Training reads precomputed rows, not images. The pipeline, each step a script with its usage in its docstring:

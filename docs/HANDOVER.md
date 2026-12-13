@@ -34,8 +34,8 @@ archive `2026-12-13-k3-wiener-notaps`):
 - **Pre-v0.3.0 reference (`trunk-6k`, `main` `496ed60`, old `step_rule="fixed"` at `usui_lr = 0.01`, fleet `relative_step ≈ 0.0064`):**
   - 5k: HO `1.24216`, LU `1.28268`.
   - 6k annealed: **HO `1.21812`, LU `1.26321`** (R² `0.63539 / 0.61689`, idle throughput `~473 img/s` at 198 W).
-- **Next:** upgrade stack to Python 3.15 + PyTorch 2.15/cu134, then re-baseline `trunk-6k` on `usuitrack` 0.3.0 (PLAN C2
-  `usui_lr` re-centering: under `max_norm`, every matrix steps at `usui_lr` rad uniformly instead of `0.0029–0.010`), then
+- **Next:** re-baseline `trunk-6k` on Python 3.15.2 / `torch 2.15+cu134` / `usuitrack 0.3.0` (PLAN C2 `usui_lr`
+  re-centering: under `max_norm`, every matrix steps at `usui_lr` rad uniformly instead of `0.0029–0.010`), then
   start **PLAN G10** (conv block redesign).
 
 ## Parked topics (in priority order, one at a time)
