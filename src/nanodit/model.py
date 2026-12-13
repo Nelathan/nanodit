@@ -258,7 +258,7 @@ class DiT(nn.Module):
         for m in self.modules():
             fan_in_normal(m)
         # Neutral identity init: per-block modulation projections start at exact zero (gain = 1, alpha = 0).
-        # Under step_rule="fixed" with absolute norm bounds, ada_blocks moves from zero on its first nonzero gradient.
+        # Under max_norm = sqrt(fan_out), ada_blocks steps at lr * max_norm from zero on its first nonzero gradient.
         self.ada_blocks.zero_()
 
     def null_prompt(self, batch: int, length: int) -> Prompt:

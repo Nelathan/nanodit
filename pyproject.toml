@@ -11,7 +11,7 @@ requires-python = ">=3.14"
 authors = [{ name = "Daniel Jonas Gaderbauer" }]
 dependencies = [
     "torch>=2.15",
-    "usuitrack",
+    "usuitrack>=0.3.0",
     "diffusers>=0.42.1",
     "transformers>=5.22.1",
     "sentence-transformers>=6.2.0",
@@ -35,7 +35,6 @@ explicit = true
 [tool.uv.sources]
 torch = [{ index = "pytorch-cu132", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
 torchvision = [{ index = "pytorch-cu132", marker = "sys_platform == 'linux' or sys_platform == 'win32'" }]
-usuitrack = { path = "../usuitrack", editable = true }
 
 [tool.setuptools.packages.find]
 where = ["src"]

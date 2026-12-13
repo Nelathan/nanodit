@@ -22,10 +22,10 @@ entry points to where its evidence lives. The measurements that stood here befor
   HANDOVER. Compare arms at the same wall-clock as well as the same step when their speeds differ.
 - Short runs measure cost, not stability: the spikes of a run without the norm ceiling began late and grew with the
   run (log 2026-11-20-measurements-from-facts, Spikes).
-- A constant-lr run understates where an anneal takes it; a cooldown is its own short run (SPEC §6). Under Usui
-  `step_rule="fixed"` with norm bounds, constant-lr ranking can invert after cooldown: a higher lr can read worse at
-  constant lr (higher steady-state noise floor) while landing well ahead after cooldown (log
-  2026-11-27-usui-fixed-bounds-and-conv). The late gain of a run follows its relative step.
+- A constant-lr run understates where an anneal takes it; a cooldown can be run as trailing `anneal_steps` or a
+  separate short run (SPEC §6). Under bounded Usui (`max_norm`), constant-lr ranking can invert after cooldown: a
+  higher lr can read worse at constant lr (higher steady-state noise floor) while landing well ahead after cooldown
+  (log 2026-11-27-usui-fixed-bounds-and-conv). The late gain of a run follows its relative step.
 
 ## Model and optimizer
 
@@ -58,13 +58,13 @@ entry points to where its evidence lives. The measurements that stood here befor
   and a frame fitted to the first gradient has nothing to fit (SPEC §5, §6).
 - On CUDA, Usui moves a matrix whose gradient is zero by a small relative amount on its first step; on the CPU the move
   is exactly zero. A test of "nothing moved" holds to a tolerance on CUDA.
-- Usui's `grad_capture` under Molegrad is a probed estimate and can read above 1: comparable across runs and steps,
-  not the true share.
+- Under `Molegrad`, `G` is never materialized so `usuitrack` omits `grad_capture`; tracker health is read via
+  `moment_participation`, `aim_orthogonal_share`, and `transport_speed` (`usuitrack.diagnostics.READS`).
 - A grouped conv behind scale-invariant `F.rms_norm` trained by unbounded `StochasticAdamW` (`weight_decay = 0`)
   drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
   full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).
-- `usuitrack` (`frame.follow`) uses Newton-Schulz + one Polar Express retraction for frame follow instead of
-  `torch.linalg.eigh`, with no per-step `eigh` host sync.
+- `usuitrack` (`frame.follow`) steps along the persistence aim `G^T M_{t-1}` with a coherence-scaled Grassmann geodesic
+  and two Polar Express retraction steps instead of `torch.linalg.eigh`, with no per-step host sync.
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
@@ -81,11 +81,12 @@ entry points to where its evidence lives. The measurements that stood here befor
   at the direct expense of mid-`t`, showing that slow progress at `t = 0.05` and `t = 0.95` is gradient-weight allocation
   rather than a numerical barrier (log `2026-11-29-k3-geometry-and-loss`).
 - When a readout subtracts a canvas term added to the bf16 residual stream, subtracting in fp32 after casting leaks a
-  bf16-vs-fp32 reduction mismatch onto the tap gate's step-1 gradient, which `step_rule="fixed"` amplifies into a full
-  polar step; subtracting in model dtype before `.float()` cancels both forward and backward to exact zero at init
+  bf16-vs-fp32 reduction mismatch onto the tap gate's step-1 gradient, which bounded Usui (`max_norm`) amplifies into a
+  full polar step; subtracting in model dtype before `.float()` cancels both forward and backward to exact zero at init
   (branch `arm/k3-wiener-taps` `62edca9`).
-- Blocks are compiled per block at startup (`train.py`, `compile_blocks`) since `frame_init="random"` leaves no
-  Molegrad frame waiting for a first-gradient fit. Compiled bf16 gradients are closer to fp32 than eager.
+- Blocks are compiled per block at startup (`train.py`, `compile_blocks`) since `UsuiTrack` draws random frames at
+  group build, leaving no Molegrad frame waiting for a first-gradient fit. Compiled bf16 gradients are closer to fp32
+  than eager.
 - flex_attention has no backward on the CPU and refuses parameters that require grad even in a forward: tests that
   take gradients run on CUDA (`tests/conftest.py`). A mask built inside the compiled graph fails to lower under
   no_grad; the mask is built by the caller (`model.joint_attention`).

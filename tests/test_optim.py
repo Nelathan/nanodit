@@ -3,7 +3,7 @@ import math
 
 import torch
 from conftest import PAIR, needs_cuda, open_gates
-from usuitrack.frame import rank
+from usuitrack.frame import is_full, rank
 
 from nanodit.data import pad_sequences
 from nanodit.model import NULL_TOKENS, SEQ_DIM, DiT, Prompt
@@ -21,11 +21,15 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     assert all(model.get_parameter(n).ndim in (2, 3) for n in usui)
     assert {"null_tokens", "ada_proj.1.bias", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight"} <= adam
     assert {"ada_proj.1.weight", "ada_blocks", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "blocks.0.conv_weight", "patch_embed.weight"} <= usui
-    assert all((g["side"], g["step_rule"], g["frame_init"]) == ("right", "fixed", "random") for g in matrix.param_groups)
+    assert all(g["side"] == "right" for g in matrix.param_groups)
     for g in matrix.param_groups:
         for p in g["params"]:
-            assert g["norm_bounds"] == (None, math.sqrt(p.shape[-2]))
-    # Neutral identity init: per-block ada_blocks starts at exact zero (moved from zero under fixed step rule)
+            assert g["max_norm"] == math.sqrt(p.shape[-2])
+            if p.ndim == 3:
+                assert is_full(p.shape[-2:], rank(p.shape[-2:], g["rank_fraction"]))
+            else:
+                assert g["rank_fraction"] == 0.1
+    # Neutral identity init: per-block ada_blocks starts at exact zero (moved from zero under max_norm)
     assert model.ada_blocks.abs().max().item() == 0.0
 
 
@@ -42,7 +46,7 @@ def test_the_first_step_moves_only_what_the_zero_gates_leave_a_gradient():
     # tracked matrix sits behind a zero gate: its gradient is exactly zero, so it does not move
     stepped = {n for n, p in model.named_parameters() if "moment" in optimizers[0].state.get(p, {})}
     assert len(matrices) > 10 and stepped == set(matrices)
-    assert model.ada_blocks.float().norm().item() > 1e-2  # moved from exact zero under step_rule="fixed"
+    assert model.ada_blocks.float().norm().item() > 1e-2  # moved from exact zero under max_norm
     assert optimizers[0].state[model.ada_blocks]["moment"].float().norm().item() > 0
     # Every other tracked matrix had zero gradient: its moment stays zero, and its direction does not move
     # (any ~0.1-0.6% norm shift is strictly the absolute ceiling clamping a Gaussian draw slightly above sqrt(fan_out))
@@ -166,7 +170,7 @@ def test_no_tracked_norm_grows_past_its_ceiling():
         train_step(model, optimizers, *batch(seed))
     # unbounded, these 20 steps grow tracked norms well past sqrt(fan_out); bf16 rounds the clipped norm by up to 2e-3
     for group in optimizers[0].param_groups:
-        ceiling = group["norm_bounds"][1]
+        ceiling = group["max_norm"]
         for p in group["params"]:
             norms = torch.linalg.vector_norm(p.detach().float(), dim=(-2, -1))
             assert (norms / ceiling < 1 + 2e-3).all()

@@ -22,10 +22,9 @@ The trunk on `main` (`496ed60` + docs, WIP ahead of finalized a6 — no 1-pass r
   Usui parameter `ada_blocks` (`[24, 3072, 32]`, zero-init, ceiling `√3072`, zero `block.table`), with bounded read
   gains `(1 + tanh(0.5 · scale))² ∈ (0, 4)` and bounded write gates `tanh(gate) ∈ (−1, 1)` on 2-arg additive
   `Block.write(x, delta)`.
-- `UsuiTrack` (`step_rule = "fixed"`, `frame_init = "random"`, `rank_fraction = 0.1`, `usui_lr = 0.01`) grouped by
-  `fan_out` with absolute Frobenius ceilings `(None, √fan_out)`. `usuitrack` is temporarily pinned locally in
-  `pyproject.toml` to `{ path = "../usuitrack", editable = true }` on `usuitrack`'s local `lab` branch (`04bc6b5`,
-  unpushed).
+- `UsuiTrack` (`usuitrack>=0.3.0` from PyPI, `max_norm = √fan_out` per matrix slice, `rank_fraction = 0.1` on 2-D Linears,
+  `rank_fraction = 1.0` full space on 3-D stacks `conv_weight`/`ada_blocks`, random frames by default). Note: pre-v0.3.0
+  `optimizer.pt` files no longer load into `load_checkpoint` (`model.safetensors` still loads via `load_run`).
 - **Current trunk 6k single-run reference (`trunk-6k`, `main` `496ed60`):**
   - 5k: HO `1.24216`, LU `1.28268`.
   - 6k annealed: **HO `1.21812`, LU `1.26321`** (R² `0.63539 / 0.61689`, LU low/mid/high R² `0.7421 / 0.6520 / 0.6108`).

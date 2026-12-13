@@ -14,20 +14,20 @@ def build_optimizers(model: nn.Module, usui_lr: float, beta: float, rank_fractio
     `ada_blocks` `[depth, N_MOD * width, ADA_DIM]`), StochasticAdamW (AdamW whose bf16 updates round stochastically)
     for everything else (1-D, biases, null tokens, null keys), at its defaults without weight decay.
     Molegrad is attached to the model (which must already be on its device), wrapping tracked Linears so they never
-    form a full `.grad`; full-space non-Linear stacks (`conv_weight`, `ada_blocks`) remain on autograd and step in
-    UsuiTrack's full space.
-    Every Usui group takes `step_rule="fixed"` (shape-scaled spectral step, so zero-initialized matrices like
-    `ada_blocks` move from step 1) with random frames and absolute Frobenius ceiling `sqrt(fan_out)` per 2-D matrix slice."""
-    by_ceiling: dict[int, list[nn.Parameter]] = {}
+    form a full `.grad`; 3-D non-Linear stacks (`conv_weight`, `ada_blocks`) step in UsuiTrack's full space
+    (`rank_fraction=1.0`) on standard autograd.
+    Every Usui group sets `max_norm = sqrt(fan_out)` per 2-D matrix slice, giving angular step `lr * max_norm` (moving
+    zero-initialized matrices like `ada_blocks` from step 1) and radial Frobenius cap `<= max_norm`."""
+    by_group: dict[tuple[int, bool], list[nn.Parameter]] = {}
     fallback = []
     for name, param in model.named_parameters():
         if param.ndim in (2, 3) and not any(key in name for key in USUI_EXCLUDED):
-            by_ceiling.setdefault(param.shape[-2], []).append(param)
+            by_group.setdefault((param.shape[-2], param.ndim == 3), []).append(param)
         else:
             fallback.append(param)
     groups = [
-        {"params": params, "step_rule": "fixed", "frame_init": "random", "norm_bounds": (None, math.sqrt(fan_out))}
-        for fan_out, params in by_ceiling.items()
+        {"params": params, "max_norm": math.sqrt(fan_out), **({"rank_fraction": 1.0} if is_stack else {})}
+        for (fan_out, is_stack), params in by_group.items()
     ]
     matrix = UsuiTrack(groups, lr=usui_lr, beta=beta, rank_fraction=rank_fraction, diagnostics=True)
     Molegrad(model, matrix)

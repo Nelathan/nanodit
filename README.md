@@ -11,7 +11,7 @@ seed each.
   **EmbeddingGemma 2**'s 512-d token states after a two-block caption refiner
 - **Blocks:** three gated short-conv blocks (LFM2's) for every joint-attention block; a concatenating patch embed and
   a slice read-out, so the residual stream carries the working latent
-- **Optimizer:** **UsuiTrack** (`step_rule="fixed"`, `√fan_out` Frobenius norm ceilings) on all Linear weights, grouped-conv kernels, and blockwise adaLN projections (`ada_blocks`); `StochasticAdamW` on the rest
+- **Optimizer:** **UsuiTrack** (`max_norm = √fan_out` per matrix slice) on all Linear weights, grouped-conv kernels, and blockwise adaLN projections (`ada_blocks`); `StochasticAdamW` on the rest
 - **Framework:** pure PyTorch, bf16 parameters, single GPU, no trainer framework
 
 It is a research log as much as a codebase: every design choice is in `docs/SPEC.md`, every number behind it in
@@ -83,8 +83,8 @@ stream carries the latent itself.
   block, through a projection of each block's own. The caption reaches the image only through attention. An empty
   caption, and 10 % of training captions, are replaced by learned null tokens, which makes classifier-free guidance
   possible at sampling.
-- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack (`step_rule="fixed"`,
-  `√fan_out` norm ceilings) trains every Linear matrix, every grouped conv kernel (in full space), and the blockwise
+- **Training.** Rectified flow with the x0-velocity target, timesteps logit-normal (σ 1). UsuiTrack (`max_norm = √fan_out`
+  per matrix slice) trains every Linear matrix, every grouped conv kernel (in full space), and the blockwise
   adaLN stack (`ada_blocks`, in full space); everything else trains with `StochasticAdamW`. The design in full, with
   every init and every choice, is `docs/SPEC.md`; why each piece is there is in `docs/archive/`.
 
@@ -116,8 +116,7 @@ uv run python -m pytest tests/
 uv run python scripts/train.py configs/a6-1ep.toml
 ```
 
-torch 2.15 comes from the PyTorch cu132 index. UsuiTrack is a git dependency pinned to a
-commit of its `lab` branch. Primal VAE loads via `diffusers` `AutoModel` with
+torch 2.15 comes from the PyTorch cu132 index. UsuiTrack is installed from PyPI (`usuitrack>=0.3.0`). Primal VAE loads via `diffusers` `AutoModel` with
 `trust_remote_code`; EmbeddingGemma 2 via `sentence-transformers`.
 
 Training reads precomputed rows, not images. The pipeline, each step a script with its usage in its docstring:

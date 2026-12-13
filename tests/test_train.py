@@ -124,9 +124,10 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     assert abs(log[0]["loss"] - sum(step_losses[:2]) / 2) < 1e-6 and abs(log[1]["loss"] - step_losses[2]) < 1e-6
     assert sum(v is not None for v in log[0]["loss_by_t"]) <= 8  # 4 samples per step, two steps
     assert all(len(r["loss_by_t"]) == 10 and r["fallback_grad_norm"] > 0 and r["imgs_per_s"] > 0 for r in log)
-    # under Molegrad the raw gradient norm is a probed estimate, so capture can pass 1 (log 2026-11-20-measurements-from-facts, GPU smoke runs);
-    # random frames: a matrix behind a still-closed zero gate reads capture 0, which pulls the mean down in a 3-step run
-    assert all(0 < r["usui"]["grad_capture_probe"] < 1.5 for r in log)
+    # under Molegrad G is never materialized so grad_capture is omitted; tracker-health reads are present and finite
+    expected_usui = {"relative_step", "grad_moment_cosine", "projected_grad_norm", "nonfinite_grads", "moment_participation", "aim_orthogonal_share", "transport_speed"}
+    assert all(expected_usui <= set(r["usui"]) and "grad_capture" not in r["usui"] for r in log)
+    assert all(r["usui"]["relative_step"] > 0 and 0 < r["usui"]["moment_participation"] <= 1 and r["usui"]["nonfinite_grads"] == 0 for r in log)
     assert (run / "config.toml").exists() and (run / "eval_prompts.txt").read_text() == "a red apple\na blue car\na cat\n"
     assert [r["lr_usui"] for r in log] == [3e-3, 3e-3] and [r["lr_fallback"] for r in log] == [1e-3, 1e-3]  # the last step's, past warmup 2
 
@@ -153,7 +154,9 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     for (_, data), s, o in zip(logged, scores, lunara):  # the loss and R² of both sets; the held-out loss by t in fifths
         assert data["eval/loss"] == s["loss"] and data["eval/r2"] == s["r2"] and data["eval/lunara_loss"] == o["loss"] and data["eval/lunara_r2"] == o["r2"]
         assert data["eval_by_t/t0.2-0.4"] == pytest.approx((s["loss_by_t"][2] + s["loss_by_t"][3]) / 2, nan_ok=True)  # a 3-row set leaves bins empty
-        weights = ({"weights/norm": s["weights"]["norm"], "weights/norm_ratio": s["weights"]["norm_ratio"]} | {f"stable_rank/{role}": v for role, v in s["weights"]["stable_rank"].items()}
+        weights = ({"weights/norm": s["weights"]["norm"], "weights/norm_ratio": s["weights"]["norm_ratio"]}
+                   | {f"stable_rank/{role}": v for role, v in s["weights"]["stable_rank"].items()}
+                   | {f"participation/{role}": v for role, v in s["weights"]["participation"].items()}
                    | {f"step_norm/{role}": sum(v) / len(v) for role, v in s["weights"]["step_norm"].items()})
         assert {key: value for key, value in data.items() if key in weights} == weights
         assert len(data) == 2 * 2 + 5 + len(weights)  # per set the loss and R², the held-out loss in fifths; the weight reads
@@ -161,6 +164,8 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
         assert 0 < s["weights"]["norm_ratio"] < 1 + 2e-3
         assert {"conv.out", "attn.out", "attn.cross_kv", "ada_blocks", "ada_proj.1", "patch_embed"} <= set(s["weights"]["stable_rank"])
         assert all(0 < v <= 1 for v in s["weights"]["stable_rank"].values())
+        assert s["weights"]["participation"].keys() == s["weights"]["stable_rank"].keys()
+        assert all(0 < v <= 1 for v in s["weights"]["participation"].values())
         # every matrix's step before the lift, by role in block order: a unit polar factor has norm at most 1
         assert s["weights"]["step_norm"].keys() == s["weights"]["stable_rank"].keys()
         assert all(0 <= v <= 1 + 1e-3 for values in s["weights"]["step_norm"].values() for v in values)
@@ -306,7 +311,17 @@ def test_a_run_from_a_checkpoint_starts_from_its_weights_and_optimizer_state_at_
     for state, saved_state in zip(states, torch.load(saved / "optimizer.pt"), strict=True):
         assert state["state"].keys() == saved_state["state"].keys()
         assert all(state["state"][i]["step"] == s["step"] for i, s in saved_state["state"].items() if "step" in s)  # AdamW's bias correction continues
-        assert all(torch.equal(state["state"][i][key].cpu(), value.cpu()) for i, s in saved_state["state"].items() for key, value in s.items() if torch.is_tensor(value))
+        for i, s in saved_state["state"].items():
+            for key, value in s.items():
+                if not torch.is_tensor(value):
+                    continue
+                got = state["state"][i][key].cpu()
+                if key == "ema_weight":
+                    # PyTorch's Optimizer.load_state_dict casts floating state tensors through param.dtype (bf16)
+                    # before UsuiTrack._after_load copies fp32 ema_weight back into its fp32 block buffer.
+                    assert torch.equal(got, value.cpu().to(torch.bfloat16).float())
+                else:
+                    assert torch.equal(got, value.cpu()), (i, key)
     run = tmp_path / "runs" / "resumed"
     log = [json.loads(line) for line in (run / "train.jsonl").read_text().splitlines()]
     assert [r["step"] for r in log] == [3] and log[0]["lr_usui"] == 1e-3 and log[0]["lr_fallback"] == 1e-3

@@ -93,9 +93,9 @@ def compile_blocks(model: DiT) -> None:
 
 
 def load_checkpoint(model, optimizers, path: Path) -> int:
-    """Loads a `save_checkpoint` directory into a built model and its optimizers. Every optimizer setting but the lr
-    comes from the checkpoint (beta, rank fraction, betas); the lr is the configured one, as the saved lr belongs to the
-    earlier run's schedule. Returns the step it was saved at."""
+    """Loads a `save_checkpoint` directory into a built model and its optimizers. Saved state and settings (beta,
+    rank fraction, AdamW betas) come from the checkpoint, while live `lr` and `UsuiTrack` `max_norm` ceilings stay as
+    configured. Returns the step it was saved at."""
     model.load_state_dict(load_file(path / "model.safetensors"))
     for optimizer, state in zip(optimizers, torch.load(path / "optimizer.pt", map_location="cpu"), strict=True):
         configured = [group["lr"] for group in optimizer.param_groups]
@@ -193,31 +193,28 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
 
 @torch.no_grad()
 def weight_reads(model, matrix) -> dict:
-    """The tracked matrices' global Frobenius norm and its ratio to the configured norm ceilings; per role the stable rank
-    ||W||_F^2 / sigma_max^2 over the shorter side, averaged over the role's blocks; and per role, in block order, each
-    matrix's norm of its step before the lift, ||unit_polar(moment)||, from the moment as held: 1 for a moment that fills its planes,
-    sqrt(k / s) for one that fills k of s (SPEC §8). A role is the parameter's name without its block index, prefixed
-    by the block's mixer, since conv and attention both have `out`."""
+    """The tracked matrices' global Frobenius norm and its ratio to the configured `max_norm` ceilings; per role the
+    normalized stable rank `||W||_F^2 / (s * sigma_max^2)` and exact Gram participation ratio
+    `(sum sigma_i^2)^2 / (s * sum sigma_i^4)` averaged over the role's blocks/slices via `matrix.weight_reads`; and
+    per role, in block order, each matrix's norm of its step before the lift, `||unit_polar(moment)||` (SPEC §8).
+    A role is the parameter's name without its block index, prefixed by the block's mixer, since conv and attention
+    both have `out`."""
     names = {id(p): n for n, p in model.named_parameters()}
     kinds = {f"blocks.{i}.": "conv." if block.is_conv else "attn." for i, block in enumerate(model.blocks)}
-    total, bound, ranks, steps = 0.0, 0.0, {}, {}
+    roles, steps = {}, {}
     for group in matrix.param_groups:
-        ceiling = float(group["norm_bounds"][1])
         for param in group["params"]:
-            weight, name = param.float(), names[id(param)].removesuffix(".weight")
+            name = names[id(param)].removesuffix(".weight")
             prefix = next((p for p in kinds if name.startswith(p)), "")
             role = kinds[prefix] + name.removeprefix(prefix) if prefix else name
-            w_slices = [weight] if weight.ndim == 2 else list(weight.unbind(0))
-            m_slices = [matrix.state[param]["moment"].float()] if weight.ndim == 2 else list(matrix.state[param]["moment"].float().unbind(0))
-            for w_slice, m_slice in zip(w_slices, m_slices, strict=True):
-                frobenius = w_slice.square().sum()
-                total += frobenius.item()
-                bound += ceiling ** 2
-                sigma_sq = torch.linalg.matrix_norm(w_slice, ord=2).square().clamp_min(1e-12)
-                stable = (frobenius / sigma_sq).item() / min(w_slice.shape)
-                ranks.setdefault(role, []).append(stable)
+            roles[param] = role
+            m_slices = [matrix.state[param]["moment"].float()] if param.ndim == 2 else list(matrix.state[param]["moment"].float().unbind(0))
+            for m_slice in m_slices:
                 steps.setdefault(role, []).append(torch.linalg.vector_norm(unit_polar(m_slice)).item())
-    return dict(norm=math.sqrt(total), norm_ratio=math.sqrt(total / bound), stable_rank={role: sum(v) / len(v) for role, v in ranks.items()}, step_norm=steps)
+    reads = matrix.weight_reads(roles=roles)
+    stable_rank = {k.removeprefix("stable_rank/"): v for k, v in reads.items() if k.startswith("stable_rank/")}
+    participation = {k.removeprefix("participation/"): v for k, v in reads.items() if k.startswith("participation/")}
+    return dict(norm=reads["weights/norm"], norm_ratio=reads["weights/norm_ratio"], stable_rank=stable_rank, participation=participation, step_norm=steps)
 
 
 def append_jsonl(path: Path, record: dict) -> None:
@@ -249,9 +246,11 @@ def wandb_scores(held_out: dict, lunara: dict) -> dict:
 
 
 def wandb_weights(weights: dict) -> dict:
-    """The weight reads, each role's step norms averaged over its blocks, as the stable ranks are; score.jsonl keeps
-    every matrix's."""
-    return ({"weights/norm": weights["norm"], "weights/norm_ratio": weights["norm_ratio"]} | {f"stable_rank/{role}": v for role, v in weights["stable_rank"].items()}
+    """The weight reads, each role's step norms averaged over its blocks, as the stable ranks and participation ratios
+    are; score.jsonl keeps every matrix's step norm."""
+    return ({"weights/norm": weights["norm"], "weights/norm_ratio": weights["norm_ratio"]}
+            | {f"stable_rank/{role}": v for role, v in weights["stable_rank"].items()}
+            | {f"participation/{role}": v for role, v in weights["participation"].items()}
             | {f"step_norm/{role}": sum(v) / len(v) for role, v in weights["step_norm"].items()})
 
 

@@ -80,7 +80,7 @@ def main(run_dir: str, step: int, steps: int) -> None:
         d, m = torch.stack(d), torch.stack(m)  # [steps, width]
         mean, sem = d.mean(0), d.std(0) / steps**0.5
         half = steps // 2
-        ceiling = next(g["norm_bounds"][1] for g in optimizers[0].param_groups if any(p is w.inner.weight for p in g["params"]))
+        ceiling = next(g["max_norm"] for g in optimizers[0].param_groups if any(p is w.inner.weight for p in g["params"]))
         ratio = w.inner.weight.float().norm() / ceiling
         reads = []
         for part in (slice(0, TOKEN_DIM), slice(TOKEN_DIM, None)):
