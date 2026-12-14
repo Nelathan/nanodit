@@ -117,11 +117,17 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
   `4.62 ms/step` (`< 0.9%`). On `nanodit`, `arm-v3-hold-prepolar` (`0.0025 / 0.95`) was also confounded by a `1.59×`
   lower `lr_eff` (`norm_ratio` stalled at `0.955`), landing at `1.23330` HO / `1.27696` LU despite the fastest `3k→5k`
   descent (`-0.01794`) and healthiest `ada_proj.1` (`32.1%` SV1).
-- **Open (awaiting maintainer decision):** (1) adopt **post-polar exact-`eigh` `hold_gate`** (`U_H = polar(H) @ P(S_{t-1})`,
-  batched per rank shape) as the single switch-free `usuitrack v0.3.1` default (and optionally add per-role
-  `norm_ratio/<role>` + live `gate_open_share` logging); (2) test `post-polar hold_gate` on `nanodit` with
-  `INIT_SCALE = 0.5` (at `0.0025–0.003 / 0.98` and/or `0.004 / 0.95` at matched `lr_eff`) before locking uniform
-  `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+- **Smooth `eigh`-free rational gate (`soft_raw`, `arm-v3-soft-raw`, `log/2026-12-14-usuitrack-v3-soft-raw.md`):**
+  Replaces binary `eigh` column deletion with `D = 0.5 * (I + s (s^2 + tau^2 I)^{-1/2})` (`s = S / ||S||_F`,
+  `tau = 0.5 / r`, computed via `gram_polynomial`) applied post-polar in `T = Q + tan(eta) U_perp D`. Beats raw on
+  `belief_train` (`0.0110` vs `0.0112`), sets a new all-time record on `genome_train` (`3.7542` vs `3.7551` `eigh` /
+  `3.7564` raw), beats `eigh` on `olmicro-275m` (`2.2645` vs `2.2656`, `+2.3%` faster), and beats `eigh` at all 6/6
+  checkpoints on `nanodit` (`1.22464` HO / `1.26808` LU, `-0.00515 / -0.00467` vs raw, `ada_proj.1` SV1 `45.4%`,
+  `469.2 img/s` even on the un-optimized prototype).
+- **Open (queued after `usuitrack v0.3.1` release):** (1) run the `soft_raw` follow-up at **`beta = 0.95`
+  (`lr_eff`-matched `usui_lr = 0.0040`) and `rank_fraction = 0.05`** (keeps `145/145` tracked matrices at `r <= 64`,
+  100% inside Triton's in-register kernel); (2) run the `INIT_SCALE = 0.5` LR check & merge into `SPEC.md` and `main`;
+  (3) complete the `tiny-dit → nanodit` name/folder migration before moving to G10.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
