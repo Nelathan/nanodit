@@ -41,12 +41,21 @@ Full isolation and 4-model aim ladder completed (`log/2026-12-14-usuitrack-v3-an
     (`C(40..160) ≈ 0`), ~10-step oscillation (`C(1) = +0.14..+0.41`, `C(5) = -0.09..-0.28`), and zero net trapezoid work
     (`|t| <= 1.19`) — statistically identical to self-excited walls, while `22.out` / `22.w_down` (`W_trap` `t = +4.59,
     +7.44`) are already captured (`0.88–0.92` deterministic).
+  - **Pre-polar & zero-`eigh` falsified (`arm-v3-hold-prepolar` `bts77o6c` + `belief_train`):** On `belief_train` at
+    matched `0.00707 / 0.90`, **post-polar exact `eigh` (`0.0098`) beats both pre-polar zero-`eigh` (`0.0105`) and
+    pre-polar exact `eigh` (`0.0109`)**. Mechanism: in `polar(H) @ P`, closed wall columns claim `v_wall` during
+    orthogonalization and automatically project open columns *away* from quarantined walls before `@ P` zeroes the
+    closed columns; pre-polar (`H @ P`) drops that shield so open columns dive back into walls (`cap @1k 0.433 → 0.518`).
+    Real `s_ema` spectra also span `~6000:1`, causing polynomial `pos_projector` to leak on `37%` of negative
+    eigenvalues, while exact `eigh` batched per rank shape takes only `4.62 ms/step` (`< 0.9%` on `nanodit`).
+    `arm-v3-hold-prepolar` (`0.0025 / 0.95`) was also `1.59×` under-stepped in `lr_eff` (`norm_ratio` stalled at
+    `0.955`), finishing `1.23330` HO / `1.27696` LU (`3k→5k -0.01794`, `ada_proj.1` SV1 `32.1%`).
 - **Waiting on maintainer:**
-  1. Confirm next `usuitrack` step: test cleaned-up `hold_gate` (pre-polar `H @ P(S_{t-1})` + zero-`eigh` sign projector
-     `0.5 * (I + polar(S))`) as a single switch-free `usuitrack v0.3.1` candidate on `nanodit` at `beta = 0.95` (and/or
-     `0.90`) + 3 upstream lanes, then streamline `../usuitrack/README.md` before `v0.3.1`.
-  2. Run `usui_lr = 0.003` with `INIT_SCALE = 0.5` on top of the settled aim, then lock uniform `max_norm` +
-     `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+  1. Confirm **post-polar exact-`eigh` `hold_gate`** (`U_H = polar(H) @ P(S_{t-1})`, batched per rank shape for `< 1%`
+     overhead) as the single switch-free `usuitrack v0.3.1` default (plus `README.md` benchmark streamline before
+     release; also whether to wire per-role `norm_ratio/<role>` and live `gate_open_share`).
+  2. Run `post-polar hold_gate` with `INIT_SCALE = 0.5` (and matched `lr_eff` check: `0.0025–0.003 / 0.98` vs
+     `0.004 / 0.95`), then lock uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
   3. Complete `tiny-dit` → `nanodit` migration (wandb project ID already renamed by maintainer; migrate remaining
      configs, data/run folders, and repo directory after `usuitrack` closes).
   4. Start **PLAN G10** (conv block redesign).
@@ -67,8 +76,8 @@ Full isolation and 4-model aim ladder completed (`log/2026-12-14-usuitrack-v3-an
 
 Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `eval/*.png`, and probes.
 - Pruned on 2026-12-14 (superseded v0.3.0 investigation checkpoints): `trunk-v3-6k`, `trunk-v3-lr0025-b98`,
-  `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, `arm-v3-hold-gate`, plus `step_0005000` checkpoints on
-  `arm-v3-aim-polar-mtz` and `arm-init-half-norm`.
+  `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, `arm-v3-hold-gate`, `arm-v3-hold-prepolar`, plus `step_0005000`
+  checkpoints on `arm-v3-aim-polar-mtz` and `arm-init-half-norm`.
 - Held checkpoints pending C2 closure:
   - `trunk-6k` (`step_0006000`, pre-v0.3.0 reference, does not load on current `SplitRMSNorm` model).
   - `arm-v3-aim-polar-mtz` (`step_0006000`, best old-step-law + `polar_mtz` checkpoint).
@@ -83,7 +92,8 @@ Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `ev
 - `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.0`, Python 3.15 / `torch 2.15+cu134`, blockwise adaLN, zero
   long skips, `SplitRMSNorm`, and analytical Wiener `k(t)·x_t` start + `c_in(t)` readout (`84e5c8a` + docs; unpushed).
 - C2 / init arm records: `arm/v3-old-steplaw` (`8728e78`), `arm/v3-aim-polar-mtz` (`458ebcd`),
-  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/init-half-norm` (`5664388`), `arm/v3-hold-gate` (`7b7a826`).
+  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/init-half-norm` (`5664388`), `arm/v3-hold-gate` (`7b7a826`),
+  `arm/v3-hold-prepolar` (`12d06a9`).
 - Prior arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`),
   `arm/k3-wiener-notaps` (`8208a68`, merged), `arm/k3-unit-w-loss` (`265234b`), `arm/k3-bounded-inout` (`31df060`),
   `arm/mlp-norm-bare` (`63b1735`), `arm/mlp-norm-none` (`88e4496`), `arm/no-skips` (`f6efbec`, merged),

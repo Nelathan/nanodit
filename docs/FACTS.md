@@ -64,11 +64,23 @@ entry points to where its evidence lives. The measurements that stood here befor
   drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
   full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).
 - `usuitrack` (`frame.follow`) steps along the persistence aim `G^T M_{t-1}` with a coherence-scaled Grassmann geodesic
-  and two Polar Express retraction steps instead of `torch.linalg.eigh`, with no per-step host sync. On a pretraining
-  plateau with negative `grad_moment_cosine`, `G^T M_{t-1}` reverses sign on oscillating modes and actively repels the
-  tracked frame `Q` into `G`'s nullspace (below random capture), leaving deterministic gradients un-stepped until
-  cooldown restores `cos > 0`; right-aligning the accumulated aim by `polar(M_{t-1}^T Z_t)` restores monotone ascent on
-  `‖M^T G Q‖_F^2` and plateau capture without leaving Molegrad (`log/2026-12-14-usuitrack-v3-anti-tracking.md`).
+  and two Polar Express retraction steps, with no per-step host sync. Under unit-polar steps (`‖U‖ = 1` regardless of
+  `‖M‖`), step length `η` does not shrink as `g → 0`, so stationary modes enter deterministic limit cycles whose
+  curvature adapts to `h ~ 1/η` (Edge of Stability); neither larger batch size nor lower constant `lr` flips
+  `grad_moment_cosine > 0` on plateau (only cooldown does, because `lr` falls faster than curvature re-sharpens). Raw
+  `G^T M_{t-1}` samples the endpoint statistic `E[ḡ_{t+1} u_t] = -(ηh/2) E[u²] < 0` and runs anti-PCA on equilibrated
+  modes, ejecting `Q` below random capture on `nanodit` and dumping load onto full-space roles (`ada_proj.1`,
+  `ada_blocks`, `conv_weight`, `patch_embed`). Right-aligning by `polar(M_{t-1}^T Z_t)` restores plateau capture on
+  `nanodit` but locks `Q` onto bouncing walls elsewhere (`log/2026-12-14-usuitrack-v3-anti-tracking.md`).
+- Strictly lagged **post-polar** hold gating (`U_H = polar(H) @ P_+(S_{t-1})`, where `S` is a frame-rotated symmetric
+  EMA of `sym((M_{t-1}/‖M‖)^T (Z_t/‖Z‖))`) stops anti-PCA ejection without wall lock-in: closed wall columns still
+  claim `v_wall` inside `polar(H)`, automatically projecting open drift columns orthogonal to `v_wall` before `@ P_+`
+  zeroes the closed columns. Gating *before* `polar` (`polar(H @ P_+)`) loses that wall shield and lets open columns
+  dive back into quarantined walls, while polynomial sign approximations (`0.5*(I + sign(S))`) leak on real `S` spectra
+  whose condition numbers span thousands-to-one (`log/2026-12-14-usuitrack-v3-hold-gate.md`).
+- Under unit-polar steps, coherent displacement scales as `lr_eff = lr · √((1 + β) / (1 − β))`; lowering `β` without
+  raising `lr` to hold `lr_eff` constant under-steps the run (`norm_ratio` stalls below `1.0`) and weakens cooldown
+  (`log/2026-12-14-usuitrack-v3-hold-gate.md`).
 - Under bounded `max_norm = √fan_out`, initializing non-zero Usui matrices below the ceiling (`0.5 · fan_in_normal`,
   leaving a clean squared-norm budget while `ada_blocks` stays zero) gives faster early angular travel
   (`lr · max_norm / ‖W‖`) until `norm_ratio` climbs to `1.0`, and scales the un-normed attention `out(v)` path by the

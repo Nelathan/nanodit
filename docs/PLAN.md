@@ -108,11 +108,20 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
   lag-autocorrelation and cross-batch trapezoid-work probe from step 5000 shows that `nanodit`'s under-captured layers
   (`qkv`, `10.out`, `conv_in`, `time_mlp`) have zero long-lag DC drift (`C(40..160) ≈ 0`), ~10-step oscillation, and
   zero net trapezoid work (`|t| <= 1.19`).
-- **Open (awaiting maintainer decision):** (1) refine `hold_gate` to pre-polar gating (`H @ P(S_{t-1})` before
-  `newton_schulz`) + zero-`eigh` sign projector `0.5 * (I + polar(S))` and test on `nanodit` at `beta = 0.95` (vs
-  `0.98`) as a single switch-free `usuitrack v0.3.1` default, vs keeping raw default + opt-in `polar(M^T Z)`; (2) run
-  `usui_lr = 0.003 / beta = 0.98` (or settled `beta`) with `INIT_SCALE = 0.5` on top of the settled aim and merge
-  uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+- **Pre-polar & zero-`eigh` falsification (`arm-v3-hold-prepolar` + `belief_train`):** Gating *before* `polar`
+  (`polar(H @ P)`) is **worse** than post-polar (`polar(H) @ P`): on `belief_train` at matched `0.00707 / 0.90`,
+  `post-polar eigh` (`0.0098`) beats both `pre-polar zero-eigh` (`0.0105`) and `pre-polar exact eigh` (`0.0109`),
+  because in `polar(H)` closed wall columns still claim `v_wall` during orthogonalization and shield open columns from
+  re-entering quarantined walls. Real step-5000 `s_ema` spectra also span `~6000:1`, causing polynomial `pos_projector`
+  to leak on `37%` of negative eigenvalues, whereas exact `eigh` batched across `nanodit`'s 5 rank shapes costs only
+  `4.62 ms/step` (`< 0.9%`). On `nanodit`, `arm-v3-hold-prepolar` (`0.0025 / 0.95`) was also confounded by a `1.59×`
+  lower `lr_eff` (`norm_ratio` stalled at `0.955`), landing at `1.23330` HO / `1.27696` LU despite the fastest `3k→5k`
+  descent (`-0.01794`) and healthiest `ada_proj.1` (`32.1%` SV1).
+- **Open (awaiting maintainer decision):** (1) adopt **post-polar exact-`eigh` `hold_gate`** (`U_H = polar(H) @ P(S_{t-1})`,
+  batched per rank shape) as the single switch-free `usuitrack v0.3.1` default (and optionally add per-role
+  `norm_ratio/<role>` + live `gate_open_share` logging); (2) test `post-polar hold_gate` on `nanodit` with
+  `INIT_SCALE = 0.5` (at `0.0025–0.003 / 0.98` and/or `0.004 / 0.95` at matched `lr_eff`) before locking uniform
+  `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
