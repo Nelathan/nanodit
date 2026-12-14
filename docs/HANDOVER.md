@@ -50,15 +50,20 @@ Full isolation and 4-model aim ladder completed (`log/2026-12-14-usuitrack-v3-an
     eigenvalues, while exact `eigh` batched per rank shape takes only `4.62 ms/step` (`< 0.9%` on `nanodit`).
     `arm-v3-hold-prepolar` (`0.0025 / 0.95`) was also `1.59×` under-stepped in `lr_eff` (`norm_ratio` stalled at
     `0.955`), finishing `1.23330` HO / `1.27696` LU (`3k→5k -0.01794`, `ada_proj.1` SV1 `32.1%`).
-- **Waiting on maintainer:**
-  1. Confirm **post-polar exact-`eigh` `hold_gate`** (`U_H = polar(H) @ P(S_{t-1})`, batched per rank shape for `< 1%`
-     overhead) as the single switch-free `usuitrack v0.3.1` default (plus `README.md` benchmark streamline before
-     release; also whether to wire per-role `norm_ratio/<role>` and live `gate_open_share`).
-  2. Run `post-polar hold_gate` with `INIT_SCALE = 0.5` (and matched `lr_eff` check: `0.0025–0.003 / 0.98` vs
-     `0.004 / 0.95`), then lock uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
-  3. Complete `tiny-dit` → `nanodit` migration (wandb project ID already renamed by maintainer; migrate remaining
-     configs, data/run folders, and repo directory after `usuitrack` closes).
-  4. Start **PLAN G10** (conv block redesign).
+- **Current direction & hard constraints (2026-12-14, maintainer directive):**
+  1. **No `eigh`, rethink the tracking geometry cleanly:** Hard binary column deletion (`U_H @ P(S_{t-1})`) via `eigh`
+     is rejected (no `eigh` in `usuitrack`, and deleting geometry is not the right formulation). Rethink a smooth,
+     `eigh`-free, well-conditioned geometric formula (for instance, why `M^T Z` has `6000:1` conditioning vs whitened
+     `polar(M)^T polar(Z)` or smooth Grassmann damping/aiming without binary column deletion) with `claude -p` first.
+  2. **Strict gate order — NO `nanodit` 6k arm until `belief_train` (4 min), `olmicro-275m` (9 min), and `genome_train`
+     (15 min) prove the formula is solid!**
+  3. **`nanodit` logging gaps to fix cleanly:** forward all 4 global `weights/` reads from `matrix.weight_reads()`
+     (`weights/norm`, `weights/norm_ratio`, `weights/stable_rank`, `weights/participation`) + per-role
+     `norm_ratio/<role>` in `scripts/train.py`, and log `lr_eff = lr_usui * sqrt((1 + beta) / (1 - beta))` in
+     `train.jsonl` / wandb (`train/lr_eff`).
+  4. **Queued after `usuitrack` aim closes:** `README.md` benchmark-table streamline on `../usuitrack` before release,
+     `INIT_SCALE = 0.5` LR check & merge into `nanodit` `SPEC.md`/`main`, full `tiny-dit → nanodit` name/folder
+     migration, then **PLAN G10** (conv block redesign).
 
 ## Parked topics (in priority order, one at a time)
 
