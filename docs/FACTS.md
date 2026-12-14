@@ -64,7 +64,15 @@ entry points to where its evidence lives. The measurements that stood here befor
   drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
   full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).
 - `usuitrack` (`frame.follow`) steps along the persistence aim `G^T M_{t-1}` with a coherence-scaled Grassmann geodesic
-  and two Polar Express retraction steps instead of `torch.linalg.eigh`, with no per-step host sync.
+  and two Polar Express retraction steps instead of `torch.linalg.eigh`, with no per-step host sync. On a pretraining
+  plateau with negative `grad_moment_cosine`, `G^T M_{t-1}` reverses sign on oscillating modes and actively repels the
+  tracked frame `Q` into `G`'s nullspace (below random capture), leaving deterministic gradients un-stepped until
+  cooldown restores `cos > 0`; right-aligning the accumulated aim by `polar(M_{t-1}^T Z_t)` restores monotone ascent on
+  `‖M^T G Q‖_F^2` and plateau capture without leaving Molegrad (`log/2026-12-14-usuitrack-v3-anti-tracking.md`).
+- Under bounded `max_norm = √fan_out`, initializing non-zero Usui matrices below the ceiling (`0.5 · fan_in_normal`,
+  leaving a clean squared-norm budget while `ada_blocks` stays zero) gives faster early angular travel
+  (`lr · max_norm / ‖W‖`) until `norm_ratio` climbs to `1.0`, and scales the un-normed attention `out(v)` path by the
+  square of the init factor (`log/2026-12-14-init-half-norm.md`).
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16

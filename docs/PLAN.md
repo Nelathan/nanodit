@@ -86,9 +86,23 @@ the current 64 tokens. The same data may reach a limit where it stops generalizi
 (2026-11-05). The second image dataset (B6), when it comes: Fine-T2I is the candidate found (REFERENCES,
 Data); it streams, so it would be encoded shard by shard as text-to-image-2M was.
 
-### C2. Usui lr, warmup, and fallback lr under `usuitrack` 0.3.0 (`max_norm`)
+### C2. Usui tracker aim, lr, init norm, and fallback lr under `usuitrack` 0.3.0 (`max_norm`)
 
-*Measured* (2026-11-27, archive `2026-11-27-usui-fixed-bounds-and-conv`): under the old `step_rule="fixed"`, `usui_lr = 0.01` won the 5k + 1k anneal sweep (fleet `relative_step ≈ 0.0064` rad: `0.0029–0.0046` on tracked Linears, `0.010` on full-space `conv_weight` and `ada_blocks`). Under `usuitrack >= 0.3.0` (`max_norm = √fan_out`), every matrix steps by `usui_lr` radians uniformly regardless of shape or rank. Open: re-center `usui_lr` on `usuitrack` 0.3.0 (starting around `0.006–0.01`), check warmup length (default `300`) and `fallback_lr`, and verify the chosen lr holds over a full one-pass (32k-step) run + anneal.
+*Measured* (2026-12-14, `log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`):
+- Shipped PyPI `usuitrack 0.3.0`'s persistence aim `G^T M_{t-1}` loses `+0.0115` to `+0.0169` HO (`+0.0096` to `+0.0129`
+  LU) across `usui_lr = 0.004 / beta = 0.98`, `0.0025 / 0.98`, and exact pre-v0.3.0 per-role step sizes (`0.01 / 0.95`,
+  full-space `patch_embed`). Cause: under negative plateau `grad_moment_cosine`, `G^T M_{t-1}` reverses sign and repels
+  `Q` into `G`'s nullspace (step-5000 capture `0.188`, `0.102` on `attn.qkv`, below random).
+- Right-aligning the aim by `polar(M_{t-1}^T Z_t)` restores step-5000 plateau capture (`0.917` on old step law, `0.887`
+  on uniform `max_norm`) and recovers pre-v0.3.0 annealed loss (`1.21815` HO / `1.26318` LU on old step law; `1.22071`
+  HO / `1.26402` LU with new best Lunara R² `0.61746` on uniform `max_norm` at `0.0025 / 0.98`).
+- Starting non-zero Usui weights at `0.5 · fan_in_normal` (`arm/init-half-norm` on uniform `max_norm` + `polar_mtz`,
+  `0.0025 / 0.98`, `ada_blocks = 0`) improves every checkpoint `1k–6k` (`1.21900` HO / `1.26338` LU, `-0.00171 / -0.00064`
+  over full-norm init, `-0.0045` ahead of `k3-wiener` pre-anneal).
+- **Open (awaiting maintainer decision):** (1) upstream fix for `usuitrack` 0.3.x (`polar(M^T Z)` or alternative
+  anti-repulsion rule in `../usuitrack`) vs temporary subclass in `nanodit`; (2) adopting uniform `max_norm`
+  (`0.0025 / 0.98` or a quick `0.003` check) + `INIT_SCALE = 0.5` into `SPEC.md` and `main`, then re-verifying over a
+  full one-pass (32k-step) run + anneal.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 

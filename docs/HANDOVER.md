@@ -10,37 +10,42 @@ here, not into the conversation. The score is the uniform loss on held-out and o
 compare on the **annealed** score of a single-run `6k` cooldown (`steps = 6000`, `warmup = 300`, constant lr through
 step 5000, then trailing `anneal_steps = 1000` cosine cooldown to `1e-5`, `configs/trunk-6k.toml`).
 
-## Where it stands (2026-12-13)
+## Where it stands (2026-12-14)
 
-The trunk on `main` (`0d72ccc` + closure docs, WIP ahead of finalized a6 — no 1-pass run yet) has PyPI
-**`usuitrack >= 0.3.0`** (`627d0c2`), **blockwise bottleneck adaLN** (archive `2026-11-28-blockwise-adaln`), **zero
-long skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scalar MLP norm (`f4bb562`, archive
-`2026-12-13-mlp-norm-2scalar`), and **analytical Wiener `k(t)·x_t` slice start + `c_in(t)` readout** (`0d72ccc`,
-archive `2026-12-13-k3-wiener-notaps`):
-- d768 × 24 at 128 px, `(conv, conv, attention, conv) × 6`, grouped 3×3 conv (`CONV_GROUP = 128`) stored as contiguous
-  3-D `[6, 128, 1152]` zero-copy reshaped in `F.conv2d`, joint attention (GQA 12/3 + sink), held meta stream with split
-  read, no layer-to-layer long skips, logit-normal `t` (`σ = 1, shift = 1`).
-- **Slice start & readout:** slice enters at `s_0 = k(t)·x_t` (RMS `α(t) ∈ [0, 1]`, `0` at `t = 1`); readout is
-  `F = c(t)·x_t + c_in(t)·unpatchify((slice − s_0).float())` with `s_0` subtracted in model dtype before `.float()`.
-- **MLP branch norm:** `SplitRMSNorm` (shared full-width RMS denominator + 2 fallback scalars `[s_slice, s_meta]` per
-  block, `48` fallback params across 24 blocks).
-- **Blockwise bottleneck adaLN:** `ada_proj` (`SiLU → Linear(768, 32) → rms_norm`) feeding one 3-D stacked full-rank
-  Usui parameter `ada_blocks` (`[24, 3072, 32]`, zero-init, `max_norm = √3072`), with bounded read gains
-  `(1 + tanh(0.5 · scale))² ∈ (0, 4)` and bounded write gates `tanh(gate) ∈ (−1, 1)` on additive `Block.write(x, delta)`.
-- **Optimizer (`usuitrack >= 0.3.0` from PyPI):** `max_norm = √fan_out` per matrix slice (uniform `lr` rad across every
-  shape and rank, radially capped), `rank_fraction = 0.1` on 2-D Linears, `rank_fraction = 1.0` (full space) on 3-D
-  non-Linear stacks (`conv_weight`, `ada_blocks`), random frames by default, `weight_reads` reporting `stable_rank` and
-  `participation`, and tracker health (`moment_participation`, `aim_orthogonal_share`, `transport_speed`).
-- **Pre-v0.3.0 reference (`trunk-6k`, `main` `496ed60`, old `step_rule="fixed"` at `usui_lr = 0.01`, fleet `relative_step ≈ 0.0064`):**
-  - 5k: HO `1.24216`, LU `1.28268`.
-  - 6k annealed: **HO `1.21812`, LU `1.26321`** (R² `0.63539 / 0.61689`, idle throughput `~473 img/s` at 198 W).
-- **Next:** re-baseline `trunk-6k` on Python 3.15.2 / `torch 2.15+cu134` / `usuitrack 0.3.0` (PLAN C2 `usui_lr`
-  re-centering: under `max_norm`, every matrix steps at `usui_lr` rad uniformly instead of `0.0029–0.010`), then
-  start **PLAN G10** (conv block redesign).
+The trunk on `main` (`84e5c8a` + docs; unpushed, WIP ahead of finalized a6 — no 1-pass run yet) runs Python 3.15.2 /
+`torch 2.15.0+cu134` / PyPI **`usuitrack >= 0.3.0`**, **blockwise bottleneck adaLN** (archive
+`2026-11-28-blockwise-adaln`), **zero long skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`**
+2-scalar MLP norm (`f4bb562`, archive `2026-12-13-mlp-norm-2scalar`), and **analytical Wiener `k(t)·x_t` slice start +
+`c_in(t)` readout** (`0d72ccc`, archive `2026-12-13-k3-wiener-notaps`).
+
+### Active blocker / decision: `usuitrack 0.3.0` persistence-aim anti-tracking & half-norm init (PLAN C2)
+
+Full isolation completed (`log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`):
+- **Root cause found and proven:** Shipped PyPI `usuitrack 0.3.0` (`trunk-v3-6k` `1.23479` HO, `trunk-v3-lr0025-b98`
+  `1.22979`, `arm-v3-old-steplaw` `1.22947`) trails pre-v0.3.0 `arm-k3-wiener-notaps` (`1.21794` HO / `1.26311` LU) by
+  `+0.0115` to `+0.0169` HO regardless of lr, `beta`, or step law. Under negative plateau `grad_moment_cosine`,
+  `A = G_t^T M_{t-1}` flips sign on oscillating modes and repels `Q` into `G`'s nullspace (step-5000 exact capture
+  `0.188`, `0.102` on `attn.qkv`, 2.5–3.5× below random).
+- **Fix proven in 6k runs (on diagnostic arm branches, not yet merged to `main` or `../usuitrack`):** right-aligning
+  `A' = A @ polar(M_{t-1}^T Z_t)` restores step-5000 capture (`0.917` / `0.887`), `ada_proj.1` spectrum, and annealed
+  loss:
+  - `arm-v3-aim-polar-mtz` (`arm/v3-aim-polar-mtz` `458ebcd`, old step law `0.01 / 0.95` + full `patch_embed`): **HO
+    `1.21815`** (`+0.00021` vs `k3`), **LU `1.26318`** (`+0.00007`), R² `0.63562 / 0.61720`.
+  - `arm-v3-maxnorm-polar-mtz` (`arm/v3-maxnorm-polar-mtz` `4695f4e`, uniform `max_norm`, `0.0025 / 0.98`): **HO
+    `1.22071`**, **LU `1.26402`**, new best LU R² **`0.61746`** (beats `k3` pre-anneal at 5k: `1.23969` vs `1.24207`).
+  - `arm-init-half-norm` (`arm/init-half-norm` `5664388`, `INIT_SCALE = 0.5` on `arm/v3-maxnorm-polar-mtz`, `0.0025 /
+    0.98`): **HO `1.21900`** (`-0.00171` vs full-norm init, `-0.00453` ahead of `k3` at 5k), **LU `1.26338`**
+    (`-0.00064`), R² `0.63549 / 0.61728`, smooth `norm_ratio` climb `0.50 → 0.78 (@1k) → 0.95 (@2k) → 1.00 (@4k)`.
+- **Waiting on maintainer:**
+  1. Fix `usuitrack` upstream (e.g. `polar(M^T Z)` or alternative sign-safe aim in `../usuitrack` + release) vs temporary
+     subclass on `nanodit` `main`.
+  2. Lock `usui_lr = 0.0025, beta = 0.98` (or test `0.003`) under uniform `max_norm` and decide whether to merge
+     `INIT_SCALE = 0.5` (`arm/init-half-norm`) into `SPEC.md` and `main`.
+  3. Once C2 closes, start **PLAN G10** (conv block redesign).
 
 ## Parked topics (in priority order, one at a time)
 
-1. **Trunk re-baseline & `usui_lr` check on `usuitrack` 0.3.0 (PLAN C2).**
+1. **Close PLAN C2 (`usuitrack` aim fix + uniform `max_norm` lr + `INIT_SCALE = 0.5` merge).**
 2. **Conv block redesign (PLAN G10, `topics/block-design.md`):** revisit `out(c * rms_norm(read))` gain & linear budget,
    sweep `CONV_GROUP` (`32, 64, 128`) under full-rank Usui, and test multi-head topic-matched sender × receiver local
    conv (`64`-d or `128`-d heads, GQA-style shared sender/value `4` or `6` of `12` with unshared receiver/query).
@@ -53,12 +58,13 @@ archive `2026-12-13-k3-wiener-notaps`):
 ## Runs and checkpoints
 
 Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `eval/*.png`, and probes.
-- Note: pre-v0.3.0 / pre-`SplitRMSNorm` checkpoints no longer load into the current model or `load_checkpoint`.
-- Pruned on 2026-12-13 (K3 closure + superseded pre-v0.3.0 arm checkpoints): `a6-base-6k`, `a6-c-in-input-gains-6k`,
-  `a6-c-in-readout-6k`, `a6-c-in-wiener-6k`, `raw-input-curves-6k`, `raw-no-skips-6k`, `arm-mlp-norm-2scalar`,
-  `arm-mlp-norm-bare-5k`, `arm-k3-wiener-notaps`, `arm-no-skips-anneal1k`, `arm-perblock-ada-tanh-anneal1k`,
-  `trunk-base-5k`, `trunk-base-anneal1k`.
-- Held pre-v0.3.0 reference checkpoint until new v0.3.0 `trunk-6k` re-baseline completes: `trunk-6k` (`step_0006000`).
+- Pruned on 2026-12-14 (superseded v0.3.0 investigation checkpoints): `trunk-v3-6k`, `trunk-v3-lr0025-b98`,
+  `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, plus `step_0005000` checkpoints on `arm-v3-aim-polar-mtz` and
+  `arm-init-half-norm`.
+- Held checkpoints pending C2 closure:
+  - `trunk-6k` (`step_0006000`, pre-v0.3.0 reference, does not load on current `SplitRMSNorm` model).
+  - `arm-v3-aim-polar-mtz` (`step_0006000`, best old-step-law + `polar_mtz` checkpoint).
+  - `arm-init-half-norm` (`step_0006000`, best uniform `max_norm` + `polar_mtz` + half-norm init checkpoint).
 - Older pre-a6 references: `a5-1ep` (all), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep` (32173) + anneal (38173),
   and 8-block `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000).
 - Power limit: 200 W (resets on reboot, `pkexec nvidia-smi -pl 200`).
@@ -66,12 +72,11 @@ Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `ev
 
 ## Branches
 
-- `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.0`, blockwise adaLN, zero long skips, `SplitRMSNorm`, and
-  analytical Wiener `k(t)·x_t` start + `c_in(t)` readout (`0d72ccc` + docs; unpushed).
-- Arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`), `arm/k3-wiener-notaps`
-  (`8208a68`, merged), `arm/k3-unit-w-loss` (`265234b`), `arm/k3-bounded-inout` (`31df060`), `arm/mlp-norm-bare`
-  (`63b1735`), `arm/mlp-norm-none` (`88e4496`), `arm/no-skips` (`f6efbec`, merged), `arm/sparse-meta-taps` (`d91c79a`),
-  `arm/k3-wiener-taps` (`62edca9`), tables-replacement (`arm/simple-tables-v2`, `arm/tables-tread-ema`,
-  `arm/perblock-ada-ema`, `arm/perblock-ada-raw`, `arm/perblock-ada-tanh`), optimizer upgrade (`arm/usui-fixed-bounds`,
-  `arm/usui-fixed-conv`), K3 (`arm/c-in-readout`, `arm/c-in-input-gains`, `arm/c-in-wiener`, `arm/raw-no-skips`,
-  `arm/raw-input-curves`).
+- `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.0`, Python 3.15 / `torch 2.15+cu134`, blockwise adaLN, zero
+  long skips, `SplitRMSNorm`, and analytical Wiener `k(t)·x_t` start + `c_in(t)` readout (`84e5c8a` + docs; unpushed).
+- C2 / init arm records: `arm/v3-old-steplaw` (`8728e78`), `arm/v3-aim-polar-mtz` (`458ebcd`),
+  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/init-half-norm` (`5664388`).
+- Prior arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`),
+  `arm/k3-wiener-notaps` (`8208a68`, merged), `arm/k3-unit-w-loss` (`265234b`), `arm/k3-bounded-inout` (`31df060`),
+  `arm/mlp-norm-bare` (`63b1735`), `arm/mlp-norm-none` (`88e4496`), `arm/no-skips` (`f6efbec`, merged),
+  `arm/sparse-meta-taps` (`d91c79a`), `arm/k3-wiener-taps` (`62edca9`), tables-replacement, optimizer upgrade, K3.
