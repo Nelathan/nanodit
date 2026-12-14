@@ -193,10 +193,9 @@ def score(model, x, prompt, noise, ts, batch: int, device: torch.device) -> dict
 
 @torch.no_grad()
 def weight_reads(model, matrix) -> dict:
-    """The tracked matrices' global Frobenius norm and its ratio to the configured `max_norm` ceilings; per role the
-    normalized stable rank `||W||_F^2 / (s * sigma_max^2)` and exact Gram participation ratio
-    `(sum sigma_i^2)^2 / (s * sum sigma_i^4)` averaged over the role's blocks/slices via `matrix.weight_reads`; and
-    per role, in block order, each matrix's norm of its step before the lift, `||unit_polar(moment)||` (SPEC §8).
+    """The tracked matrices' global Frobenius norm, ratio to `max_norm` ceilings, mean normalized stable rank, and mean
+    exact Gram participation ratio; per role `norm_ratio`, `stable_rank`, `participation` via `matrix.weight_reads`;
+    and per role, in block order, each matrix's norm of its step before the lift, `||unit_polar(moment)||` (SPEC §8).
     A role is the parameter's name without its block index, prefixed by the block's mixer, since conv and attention
     both have `out`."""
     names = {id(p): n for n, p in model.named_parameters()}
@@ -214,7 +213,17 @@ def weight_reads(model, matrix) -> dict:
     reads = matrix.weight_reads(roles=roles)
     stable_rank = {k.removeprefix("stable_rank/"): v for k, v in reads.items() if k.startswith("stable_rank/")}
     participation = {k.removeprefix("participation/"): v for k, v in reads.items() if k.startswith("participation/")}
-    return dict(norm=reads["weights/norm"], norm_ratio=reads["weights/norm_ratio"], stable_rank=stable_rank, participation=participation, step_norm=steps)
+    norm_ratio_by_role = {k.removeprefix("norm_ratio/"): v for k, v in reads.items() if k.startswith("norm_ratio/")}
+    return dict(
+        norm=reads["weights/norm"],
+        norm_ratio=reads["weights/norm_ratio"],
+        stable_rank_mean=reads["weights/stable_rank"],
+        participation_mean=reads["weights/participation"],
+        norm_ratio_by_role=norm_ratio_by_role,
+        stable_rank=stable_rank,
+        participation=participation,
+        step_norm=steps,
+    )
 
 
 def append_jsonl(path: Path, record: dict) -> None:
@@ -246,9 +255,11 @@ def wandb_scores(held_out: dict, lunara: dict) -> dict:
 
 
 def wandb_weights(weights: dict) -> dict:
-    """The weight reads, each role's step norms averaged over its blocks, as the stable ranks and participation ratios
-    are; score.jsonl keeps every matrix's step norm."""
-    return ({"weights/norm": weights["norm"], "weights/norm_ratio": weights["norm_ratio"]}
+    """The weight reads: all four global `weights/` summaries from `UsuiTrack.weight_reads`, per-role `norm_ratio`,
+    `stable_rank`, `participation`, and each role's mean step norm; score.jsonl keeps every matrix's step norm."""
+    return ({"weights/norm": weights["norm"], "weights/norm_ratio": weights["norm_ratio"],
+             "weights/stable_rank": weights["stable_rank_mean"], "weights/participation": weights["participation_mean"]}
+            | {f"norm_ratio/{role}": v for role, v in weights["norm_ratio_by_role"].items()}
             | {f"stable_rank/{role}": v for role, v in weights["stable_rank"].items()}
             | {f"participation/{role}": v for role, v in weights["participation"].items()}
             | {f"step_norm/{role}": sum(v) / len(v) for role, v in weights["step_norm"].items()})
@@ -383,7 +394,8 @@ def main(config_path: str) -> None:
             optimizer.zero_grad()
             schedule.step()
         if step % cfg.log_every == 0 or step == last:
-            record = interval.report(step, cfg.batch) | dict(lr_usui=lr_usui, lr_fallback=lr_fallback, usui=optimizers[0].pop_diagnostics())
+            lr_eff = lr_usui * math.sqrt((1.0 + cfg.beta) / (1.0 - cfg.beta))
+            record = interval.report(step, cfg.batch) | dict(lr_usui=lr_usui, lr_eff=lr_eff, lr_fallback=lr_fallback, usui=optimizers[0].pop_diagnostics())
             append_jsonl(run_dir / "train.jsonl", record)
             wandb.log(wandb_scalars(record, interval.by_t(WANDB_BUCKETS)), step=step)
             interval = Interval()

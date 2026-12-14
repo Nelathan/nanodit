@@ -130,11 +130,12 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     assert all(r["usui"]["relative_step"] > 0 and 0 < r["usui"]["moment_participation"] <= 1 and r["usui"]["nonfinite_grads"] == 0 for r in log)
     assert (run / "config.toml").exists() and (run / "eval_prompts.txt").read_text() == "a red apple\na blue car\na cat\n"
     assert [r["lr_usui"] for r in log] == [3e-3, 3e-3] and [r["lr_fallback"] for r in log] == [1e-3, 1e-3]  # the last step's, past warmup 2
+    assert [r["lr_eff"] for r in log] == pytest.approx([3e-3 * math.sqrt(1.95 / 0.05)] * 2)
 
     curves = [(step, data) for step, data in sent if "train/loss" in data]
     assert [step for step, _ in curves] == [2, 3] and [data["train/loss"] for _, data in curves] == [r["loss"] for r in log]
     for (_, data), r in zip(curves, log):  # the same values as train.jsonl, empty t buckets left out
-        expected = {f"train/{key}": r[key] for key in ("loss", "r2", "lr_usui", "lr_fallback", "fallback_grad_norm", "imgs_per_s")}
+        expected = {f"train/{key}": r[key] for key in ("loss", "r2", "lr_usui", "lr_eff", "lr_fallback", "fallback_grad_norm", "imgs_per_s")}
         by_t = {key: value for key, value in data.items() if "_by_t/" in key}
         edges = ("0.0-0.2", "0.2-0.4", "0.4-0.6", "0.6-0.8", "0.8-1.0")
         assert all(key.split("/")[0] == "train_by_t" and key.split("/")[1] in [f"t{e}" for e in edges] for key in by_t)
@@ -154,7 +155,9 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
     for (_, data), s, o in zip(logged, scores, lunara):  # the loss and R² of both sets; the held-out loss by t in fifths
         assert data["eval/loss"] == s["loss"] and data["eval/r2"] == s["r2"] and data["eval/lunara_loss"] == o["loss"] and data["eval/lunara_r2"] == o["r2"]
         assert data["eval_by_t/t0.2-0.4"] == pytest.approx((s["loss_by_t"][2] + s["loss_by_t"][3]) / 2, nan_ok=True)  # a 3-row set leaves bins empty
-        weights = ({"weights/norm": s["weights"]["norm"], "weights/norm_ratio": s["weights"]["norm_ratio"]}
+        weights = ({"weights/norm": s["weights"]["norm"], "weights/norm_ratio": s["weights"]["norm_ratio"],
+                    "weights/stable_rank": s["weights"]["stable_rank_mean"], "weights/participation": s["weights"]["participation_mean"]}
+                   | {f"norm_ratio/{role}": v for role, v in s["weights"]["norm_ratio_by_role"].items()}
                    | {f"stable_rank/{role}": v for role, v in s["weights"]["stable_rank"].items()}
                    | {f"participation/{role}": v for role, v in s["weights"]["participation"].items()}
                    | {f"step_norm/{role}": sum(v) / len(v) for role, v in s["weights"]["step_norm"].items()})
@@ -162,7 +165,10 @@ def test_train_writes_logs_eval_grid_and_loadable_checkpoint(train, tmp_path, mo
         assert len(data) == 2 * 2 + 5 + len(weights)  # per set the loss and R², the held-out loss in fifths; the weight reads
     for s in scores:  # the ceiling is the init norm: the ratio is at most 1, up to bf16 rounding
         assert 0 < s["weights"]["norm_ratio"] < 1 + 2e-3
+        assert 0 < s["weights"]["stable_rank_mean"] <= 1 and 0 < s["weights"]["participation_mean"] <= 1
         assert {"conv.out", "attn.out", "attn.cross_kv", "ada_blocks", "ada_proj.1", "patch_embed"} <= set(s["weights"]["stable_rank"])
+        assert s["weights"]["norm_ratio_by_role"].keys() == s["weights"]["stable_rank"].keys()
+        assert all(0 < v <= 1 + 2e-3 for v in s["weights"]["norm_ratio_by_role"].values())
         assert all(0 < v <= 1 for v in s["weights"]["stable_rank"].values())
         assert s["weights"]["participation"].keys() == s["weights"]["stable_rank"].keys()
         assert all(0 < v <= 1 for v in s["weights"]["participation"].values())
@@ -529,3 +535,26 @@ def test_every_shipped_config_loads_into_config(train):
     for path in configs:
         cfg = train.load_config(path)
         assert set(cfg.layout) <= set(MIXERS)
+
+
+def test_weight_reads_and_wandb_weights_forward_all_four_global_reads_and_per_role_norm_ratio(train):
+    torch.manual_seed(0)
+    model = DiT(torch.zeros(NULL_TOKENS, SEQ_DIM), depth=2, width=512, layout=PAIR).bfloat16()
+    open_gates(model)
+    matrix, _ = build_optimizers(model, 3e-3, 0.95, 0.1, 1e-3)
+    # Bind full-space moments so weight_reads can inspect every parameter's moment state on CPU without stepping.
+    for group in matrix.param_groups:
+        for param in group["params"]:
+            if "moment" not in matrix.state[param]:
+                matrix._bind_state(param)
+    weights = train.weight_reads(model, matrix)
+    flat = train.wandb_weights(weights)
+    assert {"weights/norm", "weights/norm_ratio", "weights/stable_rank", "weights/participation"} <= set(flat)
+    assert 0 < flat["weights/stable_rank"] <= 1 and 0 < flat["weights/participation"] <= 1
+    assert weights["norm_ratio_by_role"].keys() == weights["stable_rank"].keys()
+    assert all(f"norm_ratio/{role}" in flat for role in weights["stable_rank"])
+    scalars = train.wandb_scalars(dict(step=1, loss=1.0, r2=0.5, loss_by_t=[None] * 10, r2_by_t=[None] * 10,
+                                       lr_usui=3e-3, lr_eff=3e-3 * math.sqrt(1.95 / 0.05), lr_fallback=1e-3,
+                                       fallback_grad_norm=0.1, imgs_per_s=100.0, usui={"transport_speed": 0.03}),
+                                  dict(loss_by_t=[None] * 5))
+    assert scalars["train/lr_eff"] == pytest.approx(3e-3 * math.sqrt(1.95 / 0.05))
