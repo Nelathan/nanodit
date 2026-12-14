@@ -31,21 +31,22 @@ Full isolation and 4-model aim ladder completed (`log/2026-12-14-usuitrack-v3-an
     / `1.26402` LU, `arm-init-half-norm` `1.21900` HO / `1.26338` LU, `arm-v3-aim-polar-mtz` `1.21815` HO / `1.26318`
     LU), but regresses `belief_train` (`0.0128` / `0.0115` vs `0.0112`), `olmicro-275m` (`2.2785` / `2.2727` vs
     `2.2603`), and `genome_train` (`3.7620` vs `3.7564`) by locking onto walls.
-  - `0` neutral hold gate (`U_H @ P(S_{t-1})`, `arm-v3-hold-gate` `4pcf2yu9`, `7b7a826`) wins `belief_train` (`0.0098`,
-    tying `2×` rank) and sits near Pareto on `olmicro-275m` (`2.2656`), but recovers only half of `nanodit`'s gap
-    (`1.22558` HO / `1.26891` LU, `-0.00421 / -0.00384` vs raw, step-5000 capture `0.6826`, `ada_proj.1` SV1 `48.6%`).
+  - `0` neutral hold gate (`U_H @ P(S_{t-1})`, `arm-v3-hold-gate` `4pcf2yu9`, `7b7a826`) **beats raw `G^T M` on 3 of 4
+    models**: wins `belief_train` (`0.0098`, `-12.5%`, tying `2×` rank), wins `genome_train` (`3.7551` vs `3.7564`,
+    `-0.0013`, wandb `tvh6cvt9`, `outputs/genome_prok_v2_ce_rad006_hold_gate_s1.json`), sits within `~0.001` of Pareto
+    on `olmicro-275m` (`2.2656`), and improves `nanodit` by `-0.00421` HO / `-0.00384` LU (`1.22558 / 1.26891`,
+    step-5000 capture `0.6826`, `ada_proj.1` SV1 `48.6%`, fastest `3k → 5k` descent `-0.01670` HO / `-0.01451` LU).
   - **300-step lag-autocorrelation and cross-batch trapezoid-work probe** from `arm-v3-hold-gate` step 5000 proves
     `nanodit`'s uncaptured modes (`qkv`, `10.out`, `conv_in`, `time_mlp`) have zero long-lag DC drift
     (`C(40..160) ≈ 0`), ~10-step oscillation (`C(1) = +0.14..+0.41`, `C(5) = -0.09..-0.28`), and zero net trapezoid work
     (`|t| <= 1.19`) — statistically identical to self-excited walls, while `22.out` / `22.w_down` (`W_trap` `t = +4.59,
-    +7.44`) are already captured (`0.88–0.92` deterministic). No mode-local sign law can capture `nanodit`'s `span(X)`
-    while repelling walls on `olmicro` / `belief` / `genome`.
+    +7.44`) are already captured (`0.88–0.92` deterministic).
 - **Waiting on maintainer:**
-  1. Confirm `usuitrack` aim policy: keep raw `G^T M` as default in `../usuitrack` (`lab` is spotless at `cee5527`) and
-     add an explicit opt-in aligned aim (`polar(M^T Z)`) upstream vs keep it local in `nanodit` (and whether to run
-     `hold_gate` on `genome_train` before deciding on upstream `v0.3.1` + README benchmark-table streamline).
-  2. Run `usui_lr = 0.003 / beta = 0.98` with `INIT_SCALE = 0.5` on top of the settled aim, then lock uniform `max_norm`
-     + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+  1. Confirm next `usuitrack` step: test cleaned-up `hold_gate` (pre-polar `H @ P(S_{t-1})` + zero-`eigh` sign projector
+     `0.5 * (I + polar(S))`) as a single switch-free `usuitrack v0.3.1` candidate on `nanodit` at `beta = 0.95` (and/or
+     `0.90`) + 3 upstream lanes, then streamline `../usuitrack/README.md` before `v0.3.1`.
+  2. Run `usui_lr = 0.003` with `INIT_SCALE = 0.5` on top of the settled aim, then lock uniform `max_norm` +
+     `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
   3. Complete `tiny-dit` → `nanodit` migration (wandb project ID already renamed by maintainer; migrate remaining
      configs, data/run folders, and repo directory after `usuitrack` closes).
   4. Start **PLAN G10** (conv block redesign).

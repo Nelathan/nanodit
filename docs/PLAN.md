@@ -101,17 +101,18 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
   `1k–6k` (`1.21900` HO / `1.26338` LU, `-0.00171 / -0.00064` over full-norm init).
 - **4-model aim ladder & mode-local barrier:** `+1` polar alignment regresses `belief_train` (`0.0128` vs `0.0112`),
   `olmicro-275m` (`2.2785` vs `2.2603`), and `genome_train` (`3.7620` lagged vs `3.7564`) by locking onto bouncing
-  walls. Strictly lagged neutral holding `U_H @ P(S_{t-1})` (`arm-v3-hold-gate`) wins `belief_train` (`0.0098`, tying
-  `2×` rank) and sits near Pareto on `olmicro-275m` (`2.2656`), but recovers only half of `nanodit`'s gap (`1.22558` HO
-  / `1.26891` LU, `-0.00421 / -0.00384` vs raw, step-5000 capture `0.6826`). A 300-step lag-autocorrelation and
-  cross-batch trapezoid-work probe from step 5000 shows that `nanodit`'s under-captured layers (`qkv`, `10.out`,
-  `conv_in`, `time_mlp`) have zero long-lag DC drift (`C(40..160) ≈ 0`), ~10-step oscillation, and zero net trapezoid
-  work (`|t| <= 1.19`) — statistically indistinguishable from self-excited walls, proving no mode-local sign law can
-  capture `nanodit` while repelling walls on `olmicro` / `belief` / `genome`.
-- **Open (awaiting maintainer decision):** (1) keep raw `G^T M` as `usuitrack`'s default and either add an explicit
-  opt-in aligned aim (`aim="aligned"` / `polar(M^T Z)`) upstream or keep it local in `nanodit` (and whether to also test
-  `hold_gate` on `genome_train`); (2) run `usui_lr = 0.003 / beta = 0.98` with `INIT_SCALE = 0.5` on top of the settled
-  aim and decide whether to merge uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+  walls. Strictly lagged neutral holding `U_H @ P(S_{t-1})` (`arm-v3-hold-gate`) **beats raw `G^T M` on 3 of 4
+  models** — `belief_train` (`0.0098`, `-12.5%`, tying `2×` rank), `genome_train` (`3.7551` vs `3.7564`, `-0.0013`),
+  and `nanodit` (`1.22558` HO / `1.26891` LU, `-0.00421 / -0.00384`, step-5000 capture `0.6826`, fastest `3k → 5k`
+  slope `-0.01670` HO / `-0.01451` LU) — and sits within `~0.001` of Pareto on `olmicro-275m` (`2.2656`). A 300-step
+  lag-autocorrelation and cross-batch trapezoid-work probe from step 5000 shows that `nanodit`'s under-captured layers
+  (`qkv`, `10.out`, `conv_in`, `time_mlp`) have zero long-lag DC drift (`C(40..160) ≈ 0`), ~10-step oscillation, and
+  zero net trapezoid work (`|t| <= 1.19`).
+- **Open (awaiting maintainer decision):** (1) refine `hold_gate` to pre-polar gating (`H @ P(S_{t-1})` before
+  `newton_schulz`) + zero-`eigh` sign projector `0.5 * (I + polar(S))` and test on `nanodit` at `beta = 0.95` (vs
+  `0.98`) as a single switch-free `usuitrack v0.3.1` default, vs keeping raw default + opt-in `polar(M^T Z)`; (2) run
+  `usui_lr = 0.003 / beta = 0.98` (or settled `beta`) with `INIT_SCALE = 0.5` on top of the settled aim and merge
+  uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
