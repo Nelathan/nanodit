@@ -18,34 +18,41 @@ The trunk on `main` (`84e5c8a` + docs; unpushed, WIP ahead of finalized a6 — n
 2-scalar MLP norm (`f4bb562`, archive `2026-12-13-mlp-norm-2scalar`), and **analytical Wiener `k(t)·x_t` slice start +
 `c_in(t)` readout** (`0d72ccc`, archive `2026-12-13-k3-wiener-notaps`).
 
-### Active blocker / decision: `usuitrack 0.3.0` persistence-aim anti-tracking & half-norm init (PLAN C2)
+### Active decision: `usuitrack` aim policy, `INIT_SCALE = 0.5` LR check, and `nanodit` rename (PLAN C2)
 
-Full isolation completed (`log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`):
-- **Root cause found and proven:** Shipped PyPI `usuitrack 0.3.0` (`trunk-v3-6k` `1.23479` HO, `trunk-v3-lr0025-b98`
-  `1.22979`, `arm-v3-old-steplaw` `1.22947`) trails pre-v0.3.0 `arm-k3-wiener-notaps` (`1.21794` HO / `1.26311` LU) by
-  `+0.0115` to `+0.0169` HO regardless of lr, `beta`, or step law. Under negative plateau `grad_moment_cosine`,
-  `A = G_t^T M_{t-1}` flips sign on oscillating modes and repels `Q` into `G`'s nullspace (step-5000 exact capture
-  `0.188`, `0.102` on `attn.qkv`, 2.5–3.5× below random).
-- **Fix proven in 6k runs (on diagnostic arm branches, not yet merged to `main` or `../usuitrack`):** right-aligning
-  `A' = A @ polar(M_{t-1}^T Z_t)` restores step-5000 capture (`0.917` / `0.887`), `ada_proj.1` spectrum, and annealed
-  loss:
-  - `arm-v3-aim-polar-mtz` (`arm/v3-aim-polar-mtz` `458ebcd`, old step law `0.01 / 0.95` + full `patch_embed`): **HO
-    `1.21815`** (`+0.00021` vs `k3`), **LU `1.26318`** (`+0.00007`), R² `0.63562 / 0.61720`.
-  - `arm-v3-maxnorm-polar-mtz` (`arm/v3-maxnorm-polar-mtz` `4695f4e`, uniform `max_norm`, `0.0025 / 0.98`): **HO
-    `1.22071`**, **LU `1.26402`**, new best LU R² **`0.61746`** (beats `k3` pre-anneal at 5k: `1.23969` vs `1.24207`).
-  - `arm-init-half-norm` (`arm/init-half-norm` `5664388`, `INIT_SCALE = 0.5` on `arm/v3-maxnorm-polar-mtz`, `0.0025 /
-    0.98`): **HO `1.21900`** (`-0.00171` vs full-norm init, `-0.00453` ahead of `k3` at 5k), **LU `1.26338`**
-    (`-0.00064`), R² `0.63549 / 0.61728`, smooth `norm_ratio` climb `0.50 → 0.78 (@1k) → 0.95 (@2k) → 1.00 (@4k)`.
+Full isolation and 4-model aim ladder completed (`log/2026-12-14-usuitrack-v3-anti-tracking.md`,
+`log/2026-12-14-init-half-norm.md`, `log/2026-12-14-usuitrack-v3-hold-gate.md`):
+- **Anti-tracking isolated:** Shipped PyPI `usuitrack 0.3.0` (`trunk-v3-lr0025-b98` `1.22979` HO, `arm-v3-old-steplaw`
+  `1.22947`) loses `+0.0115` to `+0.0169` HO vs pre-v0.3.0 `arm-k3-wiener-notaps` (`1.21794` HO / `1.26311` LU) because
+  raw `G^T M` carries negative discretization bias `E[ḡ_{t+1} u_t] = -(ηh/2) E[u^2]` on stationary modes and ejects `Q`
+  into `G`'s nullspace (`cap = 0.188`, below random).
+- **4-model ladder & mode-local barrier:**
+  - `+1` alignment (`polar(M^T Z)` or lagged `polar(S_{t-1})`) fixes `nanodit` (`arm-v3-maxnorm-polar-mtz` `1.22071` HO
+    / `1.26402` LU, `arm-init-half-norm` `1.21900` HO / `1.26338` LU, `arm-v3-aim-polar-mtz` `1.21815` HO / `1.26318`
+    LU), but regresses `belief_train` (`0.0128` / `0.0115` vs `0.0112`), `olmicro-275m` (`2.2785` / `2.2727` vs
+    `2.2603`), and `genome_train` (`3.7620` vs `3.7564`) by locking onto walls.
+  - `0` neutral hold gate (`U_H @ P(S_{t-1})`, `arm-v3-hold-gate` `4pcf2yu9`, `7b7a826`) wins `belief_train` (`0.0098`,
+    tying `2×` rank) and sits near Pareto on `olmicro-275m` (`2.2656`), but recovers only half of `nanodit`'s gap
+    (`1.22558` HO / `1.26891` LU, `-0.00421 / -0.00384` vs raw, step-5000 capture `0.6826`, `ada_proj.1` SV1 `48.6%`).
+  - **300-step lag-autocorrelation and cross-batch trapezoid-work probe** from `arm-v3-hold-gate` step 5000 proves
+    `nanodit`'s uncaptured modes (`qkv`, `10.out`, `conv_in`, `time_mlp`) have zero long-lag DC drift
+    (`C(40..160) ≈ 0`), ~10-step oscillation (`C(1) = +0.14..+0.41`, `C(5) = -0.09..-0.28`), and zero net trapezoid work
+    (`|t| <= 1.19`) — statistically identical to self-excited walls, while `22.out` / `22.w_down` (`W_trap` `t = +4.59,
+    +7.44`) are already captured (`0.88–0.92` deterministic). No mode-local sign law can capture `nanodit`'s `span(X)`
+    while repelling walls on `olmicro` / `belief` / `genome`.
 - **Waiting on maintainer:**
-  1. Fix `usuitrack` upstream (e.g. `polar(M^T Z)` or alternative sign-safe aim in `../usuitrack` + release) vs temporary
-     subclass on `nanodit` `main`.
-  2. Lock `usui_lr = 0.0025, beta = 0.98` (or test `0.003`) under uniform `max_norm` and decide whether to merge
-     `INIT_SCALE = 0.5` (`arm/init-half-norm`) into `SPEC.md` and `main`.
-  3. Once C2 closes, start **PLAN G10** (conv block redesign).
+  1. Confirm `usuitrack` aim policy: keep raw `G^T M` as default in `../usuitrack` (`lab` is spotless at `cee5527`) and
+     add an explicit opt-in aligned aim (`polar(M^T Z)`) upstream vs keep it local in `nanodit` (and whether to run
+     `hold_gate` on `genome_train` before deciding on upstream `v0.3.1` + README benchmark-table streamline).
+  2. Run `usui_lr = 0.003 / beta = 0.98` with `INIT_SCALE = 0.5` on top of the settled aim, then lock uniform `max_norm`
+     + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
+  3. Complete `tiny-dit` → `nanodit` migration (wandb project ID already renamed by maintainer; migrate remaining
+     configs, data/run folders, and repo directory after `usuitrack` closes).
+  4. Start **PLAN G10** (conv block redesign).
 
 ## Parked topics (in priority order, one at a time)
 
-1. **Close PLAN C2 (`usuitrack` aim fix + uniform `max_norm` lr + `INIT_SCALE = 0.5` merge).**
+1. **Close PLAN C2 (`usuitrack` aim policy + `0.003` half-norm check + `INIT_SCALE = 0.5` merge) & `tiny-dit` → `nanodit` rename.**
 2. **Conv block redesign (PLAN G10, `topics/block-design.md`):** revisit `out(c * rms_norm(read))` gain & linear budget,
    sweep `CONV_GROUP` (`32, 64, 128`) under full-rank Usui, and test multi-head topic-matched sender × receiver local
    conv (`64`-d or `128`-d heads, GQA-style shared sender/value `4` or `6` of `12` with unshared receiver/query).
@@ -59,8 +66,8 @@ Full isolation completed (`log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2
 
 Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `eval/*.png`, and probes.
 - Pruned on 2026-12-14 (superseded v0.3.0 investigation checkpoints): `trunk-v3-6k`, `trunk-v3-lr0025-b98`,
-  `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, plus `step_0005000` checkpoints on `arm-v3-aim-polar-mtz` and
-  `arm-init-half-norm`.
+  `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, `arm-v3-hold-gate`, plus `step_0005000` checkpoints on
+  `arm-v3-aim-polar-mtz` and `arm-init-half-norm`.
 - Held checkpoints pending C2 closure:
   - `trunk-6k` (`step_0006000`, pre-v0.3.0 reference, does not load on current `SplitRMSNorm` model).
   - `arm-v3-aim-polar-mtz` (`step_0006000`, best old-step-law + `polar_mtz` checkpoint).
@@ -75,7 +82,7 @@ Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `ev
 - `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.0`, Python 3.15 / `torch 2.15+cu134`, blockwise adaLN, zero
   long skips, `SplitRMSNorm`, and analytical Wiener `k(t)·x_t` start + `c_in(t)` readout (`84e5c8a` + docs; unpushed).
 - C2 / init arm records: `arm/v3-old-steplaw` (`8728e78`), `arm/v3-aim-polar-mtz` (`458ebcd`),
-  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/init-half-norm` (`5664388`).
+  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/init-half-norm` (`5664388`), `arm/v3-hold-gate` (`7b7a826`).
 - Prior arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`),
   `arm/k3-wiener-notaps` (`8208a68`, merged), `arm/k3-unit-w-loss` (`265234b`), `arm/k3-bounded-inout` (`31df060`),
   `arm/mlp-norm-bare` (`63b1735`), `arm/mlp-norm-none` (`88e4496`), `arm/no-skips` (`f6efbec`, merged),

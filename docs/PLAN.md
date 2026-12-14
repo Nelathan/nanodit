@@ -88,21 +88,30 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
 
 ### C2. Usui tracker aim, lr, init norm, and fallback lr under `usuitrack` 0.3.0 (`max_norm`)
 
-*Measured* (2026-12-14, `log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`):
+*Measured* (2026-12-14, `log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`,
+`log/2026-12-14-usuitrack-v3-hold-gate.md`):
 - Shipped PyPI `usuitrack 0.3.0`'s persistence aim `G^T M_{t-1}` loses `+0.0115` to `+0.0169` HO (`+0.0096` to `+0.0129`
   LU) across `usui_lr = 0.004 / beta = 0.98`, `0.0025 / 0.98`, and exact pre-v0.3.0 per-role step sizes (`0.01 / 0.95`,
   full-space `patch_embed`). Cause: under negative plateau `grad_moment_cosine`, `G^T M_{t-1}` reverses sign and repels
   `Q` into `G`'s nullspace (step-5000 capture `0.188`, `0.102` on `attn.qkv`, below random).
 - Right-aligning the aim by `polar(M_{t-1}^T Z_t)` restores step-5000 plateau capture (`0.917` on old step law, `0.887`
   on uniform `max_norm`) and recovers pre-v0.3.0 annealed loss (`1.21815` HO / `1.26318` LU on old step law; `1.22071`
-  HO / `1.26402` LU with new best Lunara R² `0.61746` on uniform `max_norm` at `0.0025 / 0.98`).
-- Starting non-zero Usui weights at `0.5 · fan_in_normal` (`arm/init-half-norm` on uniform `max_norm` + `polar_mtz`,
-  `0.0025 / 0.98`, `ada_blocks = 0`) improves every checkpoint `1k–6k` (`1.21900` HO / `1.26338` LU, `-0.00171 / -0.00064`
-  over full-norm init, `-0.0045` ahead of `k3-wiener` pre-anneal).
-- **Open (awaiting maintainer decision):** (1) upstream fix for `usuitrack` 0.3.x (`polar(M^T Z)` or alternative
-  anti-repulsion rule in `../usuitrack`) vs temporary subclass in `nanodit`; (2) adopting uniform `max_norm`
-  (`0.0025 / 0.98` or a quick `0.003` check) + `INIT_SCALE = 0.5` into `SPEC.md` and `main`, then re-verifying over a
-  full one-pass (32k-step) run + anneal.
+  HO / `1.26402` LU with new best Lunara R² `0.61746` on uniform `max_norm` at `0.0025 / 0.98`). Starting non-zero Usui
+  weights at `0.5 · fan_in_normal` (`arm/init-half-norm`, `0.0025 / 0.98`, `ada_blocks = 0`) improves every checkpoint
+  `1k–6k` (`1.21900` HO / `1.26338` LU, `-0.00171 / -0.00064` over full-norm init).
+- **4-model aim ladder & mode-local barrier:** `+1` polar alignment regresses `belief_train` (`0.0128` vs `0.0112`),
+  `olmicro-275m` (`2.2785` vs `2.2603`), and `genome_train` (`3.7620` lagged vs `3.7564`) by locking onto bouncing
+  walls. Strictly lagged neutral holding `U_H @ P(S_{t-1})` (`arm-v3-hold-gate`) wins `belief_train` (`0.0098`, tying
+  `2×` rank) and sits near Pareto on `olmicro-275m` (`2.2656`), but recovers only half of `nanodit`'s gap (`1.22558` HO
+  / `1.26891` LU, `-0.00421 / -0.00384` vs raw, step-5000 capture `0.6826`). A 300-step lag-autocorrelation and
+  cross-batch trapezoid-work probe from step 5000 shows that `nanodit`'s under-captured layers (`qkv`, `10.out`,
+  `conv_in`, `time_mlp`) have zero long-lag DC drift (`C(40..160) ≈ 0`), ~10-step oscillation, and zero net trapezoid
+  work (`|t| <= 1.19`) — statistically indistinguishable from self-excited walls, proving no mode-local sign law can
+  capture `nanodit` while repelling walls on `olmicro` / `belief` / `genome`.
+- **Open (awaiting maintainer decision):** (1) keep raw `G^T M` as `usuitrack`'s default and either add an explicit
+  opt-in aligned aim (`aim="aligned"` / `polar(M^T Z)`) upstream or keep it local in `nanodit` (and whether to also test
+  `hold_gate` on `genome_train`); (2) run `usui_lr = 0.003 / beta = 0.98` with `INIT_SCALE = 0.5` on top of the settled
+  aim and decide whether to merge uniform `max_norm` + `INIT_SCALE = 0.5` into `SPEC.md` and `main`.
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
