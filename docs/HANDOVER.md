@@ -61,16 +61,15 @@ Full isolation, 4-model aim ladder, and `eigh`-free `soft_raw` validation comple
     step-5k/6k `cap = 0.6125 / 0.6682`, `ada_proj.1` SV1 `45.4%`, `469.2 img/s` before folding).
   - `nanodit` logging gaps fixed on `main` (`7f5402f`): all 4 global `weights/*` reads, per-role `norm_ratio/<role>`,
     and `train/lr_eff`.
-  - **Next queued on `nanodit` after `usuitrack v0.3.1` is released:**
-    1. Upgrade `nanodit` to `usuitrack >= 0.3.1` and test `soft_raw` at **`beta = 0.95` (`lr_eff`-matched
-       `usui_lr = 0.0040`) and `rank_fraction = 0.05`** (`145/145` matrices at `r <= 64`, 100% Triton in-register).
-    2. `INIT_SCALE = 0.5` LR check & merge into `SPEC.md` and `main`.
-    3. Full `tiny-dit → nanodit` name/folder migration.
-    4. **PLAN G10:** conv block redesign (`topics/block-design.md`).
+  - **Next queued on `nanodit` once GPU is handed over (using local `../usuitrack` `lab` / `0.3.1`):**
+    1. Run `soft_raw` at **`beta = 0.95` (`lr_eff`-matched `usui_lr = 0.0040`, `rank_fraction = 0.10`)**, then test
+       **`rank_fraction = 0.05`** (`145/145` matrices at `r <= 64`, 100% Triton in-register) on the winner.
+    2. Test **`INIT_SCALE = 0.5`** on the winning `0.3.1` settings and merge into `SPEC.md` and `main` if it wins.
+    3. **PLAN G10:** conv block redesign (`topics/block-design.md`).
 
 ## Parked topics (in priority order, one at a time)
 
-1. **Close PLAN C2 (`usuitrack` aim policy + `0.003` half-norm check + `INIT_SCALE = 0.5` merge) & `tiny-dit` → `nanodit` rename.**
+1. **Close PLAN C2 (`usuitrack` 0.3.1 `beta = 0.95` + `rank_fraction = 0.05` + `INIT_SCALE = 0.5` merge).**
 2. **Conv block redesign (PLAN G10, `topics/block-design.md`):** revisit `out(c * rms_norm(read))` gain & linear budget,
    sweep `CONV_GROUP` (`32, 64, 128`) under full-rank Usui, and test multi-head topic-matched sender × receiver local
    conv (`64`-d or `128`-d heads, GQA-style shared sender/value `4` or `6` of `12` with unshared receiver/query).
@@ -82,7 +81,7 @@ Full isolation, 4-model aim ladder, and `eigh`-free `soft_raw` validation comple
 
 ## Runs and checkpoints
 
-Under `/mnt/mars/ai/tiny-dit/runs/`; each run keeps its logs, `config.toml`, `eval/*.png`, and probes.
+Under `/mnt/mars/ai/nanodit/runs/`; each run keeps its logs, `config.toml`, `eval/*.png`, and probes.
 - Pruned on 2026-12-14 (superseded v0.3.0 investigation checkpoints): `trunk-v3-6k`, `trunk-v3-lr0025-b98`,
   `arm-v3-old-steplaw`, `arm-v3-maxnorm-polar-mtz`, `arm-v3-hold-gate`, `arm-v3-hold-prepolar`, `arm-v3-soft-raw`,
   plus `step_0005000` checkpoints on `arm-v3-aim-polar-mtz` and `arm-init-half-norm`.

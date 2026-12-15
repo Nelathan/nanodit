@@ -159,8 +159,7 @@ A run streams to wandb (`wandb_project` in its config) with the entity and key f
 `$WANDB_API_KEY`; `WANDB_MODE=offline` runs without the network. A run directory that exists is refused; one whose
 `wandb.init` failed has to be deleted before rerunning.
 
-The data lives outside the repo, in the directories the configs name. On the development machine these still carry
-the project's first name, `tiny-dit` (archive, 2026-11-11).
+The data lives outside the repo, in the directories the configs name.
 
 The GPU (RTX 4070 Super, 12 GB) is shared with other jobs. Check `nvidia-smi` before launching, launch training in the
 background under `systemd-inhibit --what=sleep:idle`, never in the foreground, and never run GPU tests, probes, or

@@ -124,10 +124,11 @@ Data); it streams, so it would be encoded shard by shard as text-to-image-2M was
   `3.7564` raw), beats `eigh` on `olmicro-275m` (`2.2645` vs `2.2656`, `+2.3%` faster), and beats `eigh` at all 6/6
   checkpoints on `nanodit` (`1.22464` HO / `1.26808` LU, `-0.00515 / -0.00467` vs raw, `ada_proj.1` SV1 `45.4%`,
   `469.2 img/s` even on the un-optimized prototype).
-- **Open (queued after `usuitrack v0.3.1` release):** (1) run the `soft_raw` follow-up at **`beta = 0.95`
-  (`lr_eff`-matched `usui_lr = 0.0040`) and `rank_fraction = 0.05`** (keeps `145/145` tracked matrices at `r <= 64`,
-  100% inside Triton's in-register kernel); (2) run the `INIT_SCALE = 0.5` LR check & merge into `SPEC.md` and `main`;
-  (3) complete the `tiny-dit → nanodit` name/folder migration before moving to G10.
+- **Open (queued on `usuitrack 0.3.1` / local `../usuitrack`):** (1) run `soft_raw` at **`beta = 0.95`
+  (`lr_eff`-matched `usui_lr = 0.0040`, `rank_fraction = 0.10`)**, then **`rank_fraction = 0.05`** (`145/145` tracked
+  matrices at `r <= 64`, 100% inside Triton's single-CTA in-register kernel) on the winner; (2) test **`INIT_SCALE = 0.5`**
+  on the winning `0.3.1` settings & merge into `SPEC.md` and `main` if it wins. (`tiny-dit → nanodit` folder & wandb
+  migration completed 2026-12-15.)
 
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
