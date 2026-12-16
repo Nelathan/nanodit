@@ -257,21 +257,17 @@ Open:
   (same `1.000 × lr` spectral and relative step at every `CONV_GROUP`), and its normalized stable rank at `G = 128`
   (`0.35–0.45`, i.e. 45–58 effective singular directions per group) points toward `G = 32–64`. Open directions
   (`topics/block-design.md`):
-  1. Revisit the conv formula (`out(c * rms_norm(read))`, observed gain, whether a linear can be shaved off) and sweep
-     `CONV_GROUP` (`32, 64, 128, 256`) at 24 blocks. *Measured* (2026-12-16, `log/2026-12-16-conv-group-softfloor.md`,
-     branch `arm/conv-group-softfloor` `40be7b9`): per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`,
-     6 learned `softplus` scalars/block initialized at `0.5`) eliminated late-block emergent DC sink channels
-     (`max/med` `52–98× → 2.6–4.7×`), cross-group crushing, and border write inflation at zero speed cost (`485.5` vs
-     `483.9 img/s`), landing level on 128 px HO (`+0.00003`, `R² +0.00010`) and ahead on 256 px Lunara (`−0.00030`,
-     `R² +0.00038`, `−0.00320` at `t = 0.9–1.0`). Every group chose `r / ε_g < 0.5` (near-linear soft-capped regime).
-     Next: maintainer decision on merging soft-floor norm, then `CONV_GROUP` sweep (`64` and `256` vs `128`), drop-`b`
-     (`3W → 2W`), and GQA-grouped conv.
+  1. Revisit the conv formula (`out(c * read_n)`, whether a linear can be shaved off) and sweep
+     `CONV_GROUP` (`32, 64, 128, 256`) at 24 blocks. *Decided* (2026-12-16, archive `2026-12-16-conv-group-softfloor`):
+     per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus` scalars/block initialized at
+     `0.5`) merged into `main` (`8c8f28d`) and `SPEC §3, §5, §6`. Next: unconfounded `CONV_GROUP` sweep (`64, 32, 256`
+     against `128` trunk), then drop-`b` (`3W → 2W`) and GQA-grouped conv.
   2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
      `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, active topic (Arm 1 read; `CONV_GROUP` sweep next).
+  State: open, active topic (`CONV_GROUP = 64, 32, 256` sweep running).
 
 ---
 

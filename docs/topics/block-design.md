@@ -98,16 +98,11 @@ with LFM2's `out(c * rms_norm(conv(b * v)))` formula. Open directions once K3 + 
 1. **Formula & linear budget:** revisit the observed gain of `out(c * rms_norm(read))` (where `c` is un-normed),
    check whether a linear projection can be shaved off, and sweep `CONV_GROUP` (`32, 64, 128, 256`) at 24 blocks now that
    full-rank Usui gives identical `1.000 × lr` step scale at every group size.
-   - *Measured* (2026-12-16, `log/2026-12-16-conv-group-softfloor.md`, branch `arm/conv-group-softfloor` `40be7b9`):
-     CPU probes on `arm-v31-init-half-norm` revealed that late conv blocks (`11–23`) hack a 1–4 channel DC RMSNorm sink
-     (`52–98×` max/med, silenced by `c` to `0.03–0.12×`) to preserve quiet-neighborhood amplitude behind bare global
-     `F.rms_norm(read, (768,))`, crushing the other 5 groups and inflating zero-padded border writes `1.15–1.68×`.
-     Replacing it with per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus`
-     scalars/block initialized at `0.5`) eliminated the hacked sink and border distortion at zero speed cost (`485.5` vs
-     `483.9 img/s`), landing level on 128 px HO (`+0.00003`, `R² +0.00010`) and ahead on 256 px Lunara (`−0.00030`,
-     `R² +0.00038`, `−0.00320` at `t = 0.9–1.0`), with all 108 groups choosing `ε_g = 0.60–0.82` (`r / ε_g = 0.08–0.43`,
-     near-linear soft-capped regime). Waiting on maintainer decision to merge before sweeping `CONV_GROUP` (`64`, `256`
-     vs `128`).
+   - *Decided* (2026-12-16, archive `2026-12-16-conv-group-softfloor`, `log/2026-12-16-conv-group-softfloor.md`, merged
+     `8c8f28d`): per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus` scalars/block
+     initialized at `0.5`) replaced bare global `F.rms_norm(read, (768,))`, eliminating the late-block emergent DC sink,
+     cross-group crushing, and zero-padded border write inflation at zero speed cost (`485.5` vs `483.9 img/s`). Next:
+     `CONV_GROUP` sweep (`64, 32, 256` against `128`).
 2. **Multi-head topic-matched sender × receiver local conv:** instead of one flat 768-d `B`/`C` filter, split each
    token's local interface into `64`-d or `128`-d heads (e.g. 12 topics per patch: 12 topics a patch advertises to
    neighbors as sender/key `B`, and 12 topics it asks from neighbors as receiver/query `C`, matched per topic across
