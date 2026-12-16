@@ -12,9 +12,8 @@ step 5000, then trailing `anneal_steps = 1000` cosine cooldown to `1e-5`, `confi
 
 ## Where it stands (2026-12-16)
 
-The trunk on `main` (`8591236` + docs; unpushed, WIP ahead of finalized a6 — no 1-pass run yet) runs Python 3.15.2 /
-`torch 2.15.0+cu134` / **`usuitrack >= 0.3.1`** (currently pointed at local `../usuitrack` in `[tool.uv.sources]` until
-`v0.3.1` is published to PyPI), **blockwise bottleneck adaLN** (archive `2026-11-28-blockwise-adaln`), **zero long
+The trunk on `main` (unpushed, WIP ahead of finalized a6 — no 1-pass run yet) runs Python 3.15.2 /
+`torch 2.15.0+cu134` / PyPI **`usuitrack >= 0.3.1`**, **blockwise bottleneck adaLN** (archive `2026-11-28-blockwise-adaln`), **zero long
 skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scalar MLP norm (archive
 `2026-12-13-mlp-norm-2scalar`), **analytical Wiener `k(t)·x_t` slice start + `c_in(t)` readout** (archive
 `2026-12-13-k3-wiener-notaps`), and **half-norm weight init `INIT_SCALE = 0.5` + `usuitrack 0.3.1` at `usui_lr = 0.0025`,
@@ -34,8 +33,6 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
     `+0.01289` LU (`1.23946 / 1.28096`) by rank-starving wide SwiGLU layers (`w_down` `r = 64` vs `160`).
   - `INIT_SCALE = 0.5` beat full-norm init at 6/6 HO and 5/6 LU checkpoints (`-0.00096` HO / `-0.00047` LU) and was
     merged into `main` (`f6e13f8`) and `SPEC.md`.
-- **Minor housekeeping pending upstream PyPI publish:** once `usuitrack 0.3.1` is pushed to PyPI, remove the local
-  `usuitrack = { path = "../usuitrack", editable = true }` override from `pyproject.toml` and run `uv sync`.
 
 ### Next active topic: Conv block redesign (PLAN G10, `topics/block-design.md`)
 
@@ -69,10 +66,9 @@ Under `/mnt/mars/ai/nanodit/runs/`; each run keeps its logs, `config.toml`, `eva
 
 ## Branches
 
-- `main`: upgraded WIP trunk with `usuitrack >= 0.3.1` (local `../usuitrack`), Python 3.15 / `torch 2.15+cu134`,
+- `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.1`, Python 3.15 / `torch 2.15+cu134`,
   blockwise adaLN, zero long skips, `SplitRMSNorm`, analytical Wiener `k(t)·x_t` start + `c_in(t)` readout,
-  `INIT_SCALE = 0.5`, `usui_lr = 0.0025 / beta = 0.98 / rf = 0.10`, and `nanodit` paths/wandb (`8591236` + docs;
-  unpushed).
+  `INIT_SCALE = 0.5`, `usui_lr = 0.0025 / beta = 0.98 / rf = 0.10`, and `nanodit` paths/wandb (unpushed).
 - C2 / `usuitrack 0.3.x` arm records: `arm/v31-init-half-norm` (`f6e13f8`, merged), `arm/v3-soft-raw` (`b0225f3`),
   `arm/v3-hold-prepolar` (`12d06a9`), `arm/v3-hold-gate` (`7b7a826`), `arm/init-half-norm` (`5664388`),
   `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/v3-aim-polar-mtz` (`458ebcd`), `arm/v3-old-steplaw` (`8728e78`).

@@ -512,7 +512,7 @@ requires-dist = [
     { name = "torchvision", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = ">=0.29.2" },
     { name = "torchvision", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=0.29.2", index = "https://download.pytorch.org/whl/cu134" },
     { name = "transformers", specifier = ">=5.22.1" },
-    { name = "usuitrack", editable = "../usuitrack" },
+    { name = "usuitrack", specifier = ">=0.3.1" },
     { name = "wandb", specifier = ">=0.31.0" },
 ]
 
@@ -1448,28 +1448,14 @@ wheels = [
 [[package]]
 name = "usuitrack"
 version = "0.3.1"
-source = { editable = "../usuitrack" }
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "torch", version = "2.15.0+cu134", source = { registry = "https://download.pytorch.org/whl/cu134" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = ">=2.9" },
-    { name = "torch", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu134" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8.0" }]
-lab = [
-    { name = "cut-cross-entropy", specifier = ">=25.1.1" },
-    { name = "flash-linear-attention", specifier = ">=0.5.0" },
-    { name = "huggingface-hub", specifier = ">=1.19.0" },
-    { name = "peft", specifier = ">=0.19.1" },
-    { name = "pyarrow", specifier = ">=24.0.0" },
-    { name = "transformers", specifier = ">=5.12.0" },
-    { name = "wandb", specifier = ">=0.23.0" },
+sdist = { url = "https://files.pythonhosted.org/packages/6b/bd/26450efbd336983d333ba6eae0a12b3a0e3ec31f153caed85584156a6928/usuitrack-0.3.1.tar.gz", hash = "sha256:87cf706da1d0f2eb01f09a0646992de39e9db14a6cb75feaf1521d016a567eb6", size = 84195, upload-time = "2026-12-16T07:52:45.101Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/a5/88/cba0e47b77d06279f7e8a473bfd54c36df128c58a695405b1fb5b1491fde/usuitrack-0.3.1-py3-none-any.whl", hash = "sha256:c57c794be49eb704c0bfe211b13d85c6d483c04165be768af79e386c65bb5342", size = 49765, upload-time = "2026-12-16T07:52:43.86Z" },
 ]
 
 [[package]]
