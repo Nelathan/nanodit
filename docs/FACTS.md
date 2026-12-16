@@ -80,11 +80,17 @@ entry points to where its evidence lives. The measurements that stood here befor
   whose condition numbers span thousands-to-one (`log/2026-12-14-usuitrack-v3-hold-gate.md`).
 - Under unit-polar steps, coherent displacement scales as `lr_eff = lr · √((1 + β) / (1 − β))`; lowering `β` without
   raising `lr` to hold `lr_eff` constant under-steps the run (`norm_ratio` stalls below `1.0`) and weakens cooldown
-  (`log/2026-12-14-usuitrack-v3-hold-gate.md`).
+  (`log/2026-12-14-usuitrack-v3-hold-gate.md`). Even at matched `lr_eff`, a shorter `β` with larger single-step `lr`
+  deepens negative plateau `grad_moment_cosine` on diffusion and clamps `soft_raw`'s alignment gate harder, stalling
+  plateau descent (`β = 0.98` beats `β = 0.95`, `log/2026-12-16-usuitrack-v31-c2-sweep.md`).
+- Halving `rank_fraction` to `0.05` places every tracked `Linear` in Triton's `r ≤ 64` in-register kernel for a
+  wall-clock speedup, but starves wide SwiGLU layers (`w_down`) of rank from early training onward and degrades weight
+  participation and annealed loss far more than the throughput gain (`log/2026-12-16-usuitrack-v31-c2-sweep.md`).
 - Under bounded `max_norm = √fan_out`, initializing non-zero Usui matrices below the ceiling (`0.5 · fan_in_normal`,
   leaving a clean squared-norm budget while `ada_blocks` stays zero) gives faster early angular travel
-  (`lr · max_norm / ‖W‖`) until `norm_ratio` climbs to `1.0`, and scales the un-normed attention `out(v)` path by the
-  square of the init factor (`log/2026-12-14-init-half-norm.md`).
+  (`lr · max_norm / ‖W‖`) until `norm_ratio` climbs to `1.0`, scales the un-normed attention `out(v)` path by the
+  square of the init factor, and improves annealed loss across both `polar_mtz` and `usuitrack 0.3.1` (`soft_raw`)
+  (`log/2026-12-14-init-half-norm.md`, `log/2026-12-16-usuitrack-v31-c2-sweep.md`).
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16

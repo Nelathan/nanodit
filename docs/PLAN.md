@@ -86,53 +86,9 @@ the current 64 tokens. The same data may reach a limit where it stops generalizi
 (2026-11-05). The second image dataset (B6), when it comes: Fine-T2I is the candidate found (REFERENCES,
 Data); it streams, so it would be encoded shard by shard as text-to-image-2M was.
 
-### C2. Usui tracker aim, lr, init norm, and fallback lr under `usuitrack` 0.3.0 (`max_norm`)
-
-*Measured* (2026-12-14, `log/2026-12-14-usuitrack-v3-anti-tracking.md`, `log/2026-12-14-init-half-norm.md`,
-`log/2026-12-14-usuitrack-v3-hold-gate.md`):
-- Shipped PyPI `usuitrack 0.3.0`'s persistence aim `G^T M_{t-1}` loses `+0.0115` to `+0.0169` HO (`+0.0096` to `+0.0129`
-  LU) across `usui_lr = 0.004 / beta = 0.98`, `0.0025 / 0.98`, and exact pre-v0.3.0 per-role step sizes (`0.01 / 0.95`,
-  full-space `patch_embed`). Cause: under negative plateau `grad_moment_cosine`, `G^T M_{t-1}` reverses sign and repels
-  `Q` into `G`'s nullspace (step-5000 capture `0.188`, `0.102` on `attn.qkv`, below random).
-- Right-aligning the aim by `polar(M_{t-1}^T Z_t)` restores step-5000 plateau capture (`0.917` on old step law, `0.887`
-  on uniform `max_norm`) and recovers pre-v0.3.0 annealed loss (`1.21815` HO / `1.26318` LU on old step law; `1.22071`
-  HO / `1.26402` LU with new best Lunara R² `0.61746` on uniform `max_norm` at `0.0025 / 0.98`). Starting non-zero Usui
-  weights at `0.5 · fan_in_normal` (`arm/init-half-norm`, `0.0025 / 0.98`, `ada_blocks = 0`) improves every checkpoint
-  `1k–6k` (`1.21900` HO / `1.26338` LU, `-0.00171 / -0.00064` over full-norm init).
-- **4-model aim ladder & mode-local barrier:** `+1` polar alignment regresses `belief_train` (`0.0128` vs `0.0112`),
-  `olmicro-275m` (`2.2785` vs `2.2603`), and `genome_train` (`3.7620` lagged vs `3.7564`) by locking onto bouncing
-  walls. Strictly lagged neutral holding `U_H @ P(S_{t-1})` (`arm-v3-hold-gate`) **beats raw `G^T M` on 3 of 4
-  models** — `belief_train` (`0.0098`, `-12.5%`, tying `2×` rank), `genome_train` (`3.7551` vs `3.7564`, `-0.0013`),
-  and `nanodit` (`1.22558` HO / `1.26891` LU, `-0.00421 / -0.00384`, step-5000 capture `0.6826`, fastest `3k → 5k`
-  slope `-0.01670` HO / `-0.01451` LU) — and sits within `~0.001` of Pareto on `olmicro-275m` (`2.2656`). A 300-step
-  lag-autocorrelation and cross-batch trapezoid-work probe from step 5000 shows that `nanodit`'s under-captured layers
-  (`qkv`, `10.out`, `conv_in`, `time_mlp`) have zero long-lag DC drift (`C(40..160) ≈ 0`), ~10-step oscillation, and
-  zero net trapezoid work (`|t| <= 1.19`).
-- **Pre-polar & zero-`eigh` falsification (`arm-v3-hold-prepolar` + `belief_train`):** Gating *before* `polar`
-  (`polar(H @ P)`) is **worse** than post-polar (`polar(H) @ P`): on `belief_train` at matched `0.00707 / 0.90`,
-  `post-polar eigh` (`0.0098`) beats both `pre-polar zero-eigh` (`0.0105`) and `pre-polar exact eigh` (`0.0109`),
-  because in `polar(H)` closed wall columns still claim `v_wall` during orthogonalization and shield open columns from
-  re-entering quarantined walls. Real step-5000 `s_ema` spectra also span `~6000:1`, causing polynomial `pos_projector`
-  to leak on `37%` of negative eigenvalues, whereas exact `eigh` batched across `nanodit`'s 5 rank shapes costs only
-  `4.62 ms/step` (`< 0.9%`). On `nanodit`, `arm-v3-hold-prepolar` (`0.0025 / 0.95`) was also confounded by a `1.59×`
-  lower `lr_eff` (`norm_ratio` stalled at `0.955`), landing at `1.23330` HO / `1.27696` LU despite the fastest `3k→5k`
-  descent (`-0.01794`) and healthiest `ada_proj.1` (`32.1%` SV1).
-- **Smooth `eigh`-free rational gate (`soft_raw`, `arm-v3-soft-raw`, `log/2026-12-14-usuitrack-v3-soft-raw.md`):**
-  Replaces binary `eigh` column deletion with `D = 0.5 * (I + s (s^2 + tau^2 I)^{-1/2})` (`s = S / ||S||_F`,
-  `tau = 0.5 / r`, computed via `gram_polynomial`) applied post-polar in `T = Q + tan(eta) U_perp D`. Beats raw on
-  `belief_train` (`0.0110` vs `0.0112`), sets a new all-time record on `genome_train` (`3.7542` vs `3.7551` `eigh` /
-  `3.7564` raw), beats `eigh` on `olmicro-275m` (`2.2645` vs `2.2656`, `+2.3%` faster), and beats `eigh` at all 6/6
-  checkpoints on `nanodit` (`1.22464` HO / `1.26808` LU, `-0.00515 / -0.00467` vs raw, `ada_proj.1` SV1 `45.4%`,
-  `469.2 img/s` even on the un-optimized prototype).
-- **Open (queued on `usuitrack 0.3.1` / local `../usuitrack`):** (1) run `soft_raw` at **`beta = 0.95`
-  (`lr_eff`-matched `usui_lr = 0.0040`, `rank_fraction = 0.10`)**, then **`rank_fraction = 0.05`** (`145/145` tracked
-  matrices at `r <= 64`, 100% inside Triton's single-CTA in-register kernel) on the winner; (2) test **`INIT_SCALE = 0.5`**
-  on the winning `0.3.1` settings & merge into `SPEC.md` and `main` if it wins. (`tiny-dit → nanodit` folder & wandb
-  migration completed 2026-12-15.)
-
 ### C4. Does an edge-of-stability prediction for momentum optimizers bear on the learning rate chosen?
 
-Its own topic doc: `topics/edge-of-stability.md` (the bubbleforce prediction, the toy, the lr-jump read and what is open). State: the pinned lr is not a stability ceiling, the curvature adapts to it; that favours a constant lr with a late anneal, now the schedule (archive 2026-11-12-constant-lr); at one pass a 6000-step anneal takes more off the held-out loss than the pass's second half at constant lr did (log 2026-11-21-anneal6k); whether a lower constant lr ends lower after its own anneal is C2.
+Its own topic doc: `topics/edge-of-stability.md` (the bubbleforce prediction, the toy, the lr-jump read and what is open). State: the pinned lr is not a stability ceiling, the curvature adapts to it; that favours a constant lr with a late anneal, now the schedule (archive 2026-11-12-constant-lr); at one pass a 6000-step anneal takes more off the held-out loss than the pass's second half at constant lr did (log 2026-11-21-anneal6k); trunk `usui_lr = 0.0025 / beta = 0.98` is settled under `usuitrack 0.3.1` (archive 2026-12-16-usuitrack-v31-and-half-norm-init).
 
 ---
 
@@ -304,7 +260,7 @@ Open:
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, next active topic after trunk re-baseline on `usuitrack` 0.3.0.
+  State: open, next active topic.
 
 ---
 
