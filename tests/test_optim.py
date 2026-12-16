@@ -19,7 +19,7 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
     adam = {names[id(p)] for g in fallback.param_groups for p in g["params"]}
     assert usui | adam == set(names.values()) and not usui & adam
     assert all(model.get_parameter(n).ndim in (2, 3) for n in usui)
-    assert {"null_tokens", "ada_proj.1.bias", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight"} <= adam
+    assert {"null_tokens", "ada_proj.1.bias", "patch_embed.bias", "blocks.1.q_norm.weight", "blocks.1.null_key", "blocks.1.mlp_norm.weight", "blocks.0.conv_sink"} <= adam
     assert {"ada_proj.1.weight", "ada_blocks", "blocks.1.qkv.weight", "blocks.1.gate.weight", "blocks.0.out.weight", "blocks.0.conv_in.weight", "blocks.0.conv_weight", "patch_embed.weight"} <= usui
     assert all(g["side"] == "right" for g in matrix.param_groups)
     for g in matrix.param_groups:

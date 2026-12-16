@@ -151,6 +151,7 @@ def test_gradient_reaches_every_zero_init_role(model, prompt):
     assert ada_w[:, list(GATE_ROWS)].abs().max() > 0
     assert model.ada_proj[1].weight.grad.abs().max() > 0
     assert block.qkv.weight.grad.abs().max() > 0 and conv_block.conv_weight.grad.abs().max() > 0  # behind the gates, reached once they opened
+    assert conv_block.conv_sink.grad.abs().max() > 0
     assert block.cross_kv.weight.grad.abs().max() > 0
 
 
@@ -338,6 +339,45 @@ def test_a_conv_channel_reads_the_channels_of_its_group_and_no_others():
     expected = torch.zeros(512, dtype=torch.bool)
     expected[CONV_GROUP : 2 * CONV_GROUP] = True
     assert torch.equal(moved, expected)
+
+
+@torch.no_grad()
+def test_conv_soft_floor_isolates_groups_and_preserves_quiet_reads(prompt):
+    """Per-group soft-floor RMSNorm bounds loud groups independently without crushing sibling groups, and keeps quiet
+    neighborhoods small instead of re-inflating them to unit RMS."""
+    model = build(layout=PAIR)
+    open_gates(model)
+    block = model.blocks[0]
+    torch.testing.assert_close(F.softplus(block.conv_sink), torch.full((block.width // CONV_GROUP,), 0.5))
+
+    def capture_out_input(m):
+        seen = {}
+        h = m.blocks[0].out.register_forward_pre_hook(lambda mod, args: seen.__setitem__("cr", args[0].clone()))
+        m(x, t, prompt.rows(0, 1))
+        h.remove()
+        return seen["cr"]
+
+    torch.manual_seed(0)
+    x, t = torch.randn(1, 2, 64, 64), torch.rand(1)
+    base_cr = capture_out_input(model)
+
+    # Loud group 0 must not crush groups 1..G-1, and group 0 stays strictly bounded by the norm.
+    loud = copy.deepcopy(model)
+    loud.blocks[0].conv_weight.data[0] *= 1e3
+    loud_cr = capture_out_input(loud)
+    torch.testing.assert_close(loud_cr[..., CONV_GROUP:], base_cr[..., CONV_GROUP:])
+    assert loud_cr[..., :CONV_GROUP].abs().max() < 20 * base_cr[..., :CONV_GROUP].abs().max()
+
+    # Quiet neighborhoods stay small under the soft floor (unlike bare RMSNorm, which re-inflates to ~1).
+    quiet = copy.deepcopy(model)
+    quiet.blocks[0].conv_weight.data *= 1e-3
+    quiet_cr = capture_out_input(quiet)
+    assert quiet_cr.norm() < 5e-3 * base_cr.norm()
+
+    # Driving the floor toward 0 recovers bare per-group RMSNorm on the same quiet read.
+    quiet.blocks[0].conv_sink.data.fill_(-20.0)
+    unfloored_cr = capture_out_input(quiet)
+    assert unfloored_cr.norm() > 50 * quiet_cr.norm()
 
 
 @torch.no_grad()
