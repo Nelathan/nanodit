@@ -21,6 +21,7 @@ GATE_ROWS = (1, 3)
 ADA_DIM = 32  # bottleneck width feeding every block's per-channel modulation from time_mlp(t)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
 CONV_GROUP = 128  # channels per conv group: each output channel reads its group's channels at each tap
+CONV_SINK_INIT = 0.5  # initial per-group soft-floor RMSNorm sink ε_g = softplus(conv_sink)
 KV_RATIO = 4  # query heads per key/value head
 REFINER_DEPTH = 2  # caption refiner blocks over the token states
 ROPE_FRACTION = 0.25  # of each axis' frequencies rotate: the fast ones; the slow ones barely turn on the grid and carry no position
@@ -148,6 +149,7 @@ class Block(nn.Module):
             # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [128, 1152] map for full-rank UsuiTrack,
             # zero-copy reshaped to [width, CONV_GROUP, 3, 3] for F.conv2d.
             self.conv_weight = nn.Parameter(torch.empty(width // CONV_GROUP, CONV_GROUP, CONV_GROUP * 9))
+            self.conv_sink = nn.Parameter(torch.full((width // CONV_GROUP,), math.log(math.expm1(CONV_SINK_INIT))))
             self.out = nn.Linear(width, width, bias=False)
             self.conv_in = nn.Linear(width, 3 * width, bias=False)  # B, C and v
         else:
@@ -180,8 +182,13 @@ class Block(nn.Module):
             b, c, v = self.conv_in(y).chunk(3, dim=-1)
             w_conv = self.conv_weight.view(self.width, CONV_GROUP, 3, 3)
             read = F.conv2d((b * v).transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
-            # The norm sits on the read, not after `out`, so a small C makes a small write: a token can abstain.
-            x = self.write(x, alpha_a[:, None] * self.out(c * F.rms_norm(read, (self.width,))))
+            # Per-group soft-floor RMSNorm: read_g / sqrt(mean(read_g²) + ε_g²). Bounded (< 1) per group while
+            # preserving quiet 3x3 neighborhoods without hacking a DC sink channel; the norm sits on the read, not after
+            # `out`, so a small C or quiet neighborhood makes a small write.
+            read_g = read.unflatten(-1, (self.width // CONV_GROUP, CONV_GROUP))
+            floor_sq = F.softplus(self.conv_sink.float()).square()  # [groups] in fp32
+            inv_rms = (read_g.float().square().mean(dim=-1, keepdim=True) + floor_sq[:, None] + 1e-6).rsqrt().to(read.dtype)
+            x = self.write(x, alpha_a[:, None] * self.out(c * (read_g * inv_rms).flatten(-2)))
         else:
             kv = self.kv_heads * HEAD_DIM
             q, k, v = self.qkv(y).split([self.width, kv, kv], dim=-1)
