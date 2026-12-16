@@ -63,6 +63,12 @@ entry points to where its evidence lives. The measurements that stood here befor
 - A grouped conv behind scale-invariant `F.rms_norm` trained by unbounded `StochasticAdamW` (`weight_decay = 0`)
   drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
   full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).
+- Bare global `F.rms_norm(read, (width,))` on the conv block's read erases whether a token's 3×3 neighborhood had
+  signal, forcing late conv blocks to sacrifice a few channels of one group to pump a near-constant DC spike into the
+  RMS denominator and silence those channels with `c` (turning bare RMSNorm into a soft-capped norm at the cost of
+  cross-group crushing and zero-padded border write inflation). Replacing it with per-group soft-floor RMSNorm
+  (`read_g / √(mean(read_g²) + ε_g²)`) removes the hacked sink and border distortion cleanly; every group moves `ε_g`
+  above its operating read RMS into the near-linear soft-capped regime (log 2026-12-16-conv-group-softfloor).
 - `usuitrack` (`frame.follow`) steps along the persistence aim `G^T M_{t-1}` with a coherence-scaled Grassmann geodesic
   and two Polar Express retraction steps, with no per-step host sync. Under unit-polar steps (`‖U‖ = 1` regardless of
   `‖M‖`), step length `η` does not shrink as `g → 0`, so stationary modes enter deterministic limit cycles whose
