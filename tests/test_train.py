@@ -322,12 +322,7 @@ def test_a_run_from_a_checkpoint_starts_from_its_weights_and_optimizer_state_at_
                 if not torch.is_tensor(value):
                     continue
                 got = state["state"][i][key].cpu()
-                if key == "ema_weight":
-                    # PyTorch's Optimizer.load_state_dict casts floating state tensors through param.dtype (bf16)
-                    # before UsuiTrack._after_load copies fp32 ema_weight back into its fp32 block buffer.
-                    assert torch.equal(got, value.cpu().to(torch.bfloat16).float())
-                else:
-                    assert torch.equal(got, value.cpu()), (i, key)
+                assert torch.equal(got, value.cpu()), (i, key)
     run = tmp_path / "runs" / "resumed"
     log = [json.loads(line) for line in (run / "train.jsonl").read_text().splitlines()]
     assert [r["step"] for r in log] == [3] and log[0]["lr_usui"] == 1e-3 and log[0]["lr_fallback"] == 1e-3

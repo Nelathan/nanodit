@@ -512,7 +512,7 @@ requires-dist = [
     { name = "torchvision", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = ">=0.29.2" },
     { name = "torchvision", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=0.29.2", index = "https://download.pytorch.org/whl/cu134" },
     { name = "transformers", specifier = ">=5.22.1" },
-    { name = "usuitrack", specifier = ">=0.3.0" },
+    { name = "usuitrack", editable = "../usuitrack" },
     { name = "wandb", specifier = ">=0.31.0" },
 ]
 
@@ -1447,15 +1447,29 @@ wheels = [
 
 [[package]]
 name = "usuitrack"
-version = "0.3.0"
-source = { registry = "https://pypi.org/simple" }
+version = "0.3.1"
+source = { editable = "../usuitrack" }
 dependencies = [
     { name = "torch", version = "2.15.0", source = { registry = "https://pypi.org/simple" }, marker = "sys_platform != 'linux' and sys_platform != 'win32'" },
     { name = "torch", version = "2.15.0+cu134", source = { registry = "https://download.pytorch.org/whl/cu134" }, marker = "sys_platform == 'linux' or sys_platform == 'win32'" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/85/4d/bdc42007a897819c0090096a1df9c5a62505f9ea25cab0900b7f2e181b4c/usuitrack-0.3.0.tar.gz", hash = "sha256:64e01dba3e246c8979ec4b130f57f72d60f660db307a034c502062533fef313a", size = 79894, upload-time = "2026-12-13T18:45:24.168Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/28/dd/9e20b90ffc2ad6ee3c5a376433faedec9398a68fe616e5c3fb9c80166afe/usuitrack-0.3.0-py3-none-any.whl", hash = "sha256:e9c721308c764b1d3a8d7ecd1993cab9097a4c684bec15940e3fc80951bcc3d5", size = 48163, upload-time = "2026-12-13T18:45:23.07Z" },
+
+[package.metadata]
+requires-dist = [
+    { name = "torch", marker = "sys_platform != 'linux' and sys_platform != 'win32'", specifier = ">=2.9" },
+    { name = "torch", marker = "sys_platform == 'linux' or sys_platform == 'win32'", specifier = ">=2.9", index = "https://download.pytorch.org/whl/cu134" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8.0" }]
+lab = [
+    { name = "cut-cross-entropy", specifier = ">=25.1.1" },
+    { name = "flash-linear-attention", specifier = ">=0.5.0" },
+    { name = "huggingface-hub", specifier = ">=1.19.0" },
+    { name = "peft", specifier = ">=0.19.1" },
+    { name = "pyarrow", specifier = ">=24.0.0" },
+    { name = "transformers", specifier = ">=5.12.0" },
+    { name = "wandb", specifier = ">=0.23.0" },
 ]
 
 [[package]]
