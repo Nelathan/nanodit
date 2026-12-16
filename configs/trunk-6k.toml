@@ -1,6 +1,6 @@
 # Single-run 6k reference on the trunk at d768x24: 300-step linear warmup, constant lr through step 5000, then
 # 1000-step cosine cooldown to 1e-5 (steps 5001..6000) in one run. Fields: scripts/train.py Config.
-name = "trunk-v3-6k"
+name = "trunk-v31-6k"
 runs_dir = "/mnt/mars/ai/nanodit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/nanodit/set_128"
@@ -12,7 +12,7 @@ batch = 256
 micro_batch = 64
 steps = 6000
 seed = 41
-usui_lr = 0.004
+usui_lr = 0.0025
 beta = 0.98
 rank_fraction = 0.1
 fallback_lr = 0.0025

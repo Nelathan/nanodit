@@ -71,20 +71,20 @@ DiT over image tokens; the caption's tokens are keys, never queries or stream po
 
 ## 5. Initialization
 
-Default: fan-in normal, `std = 1/√fan_in`.
+Default: half-norm fan-in normal, `std = 0.5 / √fan_in` (`INIT_SCALE = 0.5`), starting every non-zero Usui matrix at `0.5 · max_norm` (`75%` clean squared-norm budget).
 
 | Role | Init | Optimizer (§6) |
 |---|---|---|
-| Patch embed 128→(width − 128) | fan-in normal, zero bias; the first 128 channels start at `k(t)·x_t`, no parameters | Usui |
-| Timestep MLP | fan-in normal | Usui |
+| Patch embed 128→(width − 128) | half-norm fan-in normal, zero bias; the first 128 channels start at `k(t)·x_t`, no parameters | Usui |
+| Timestep MLP | half-norm fan-in normal | Usui |
 | Null tokens | EmbeddingGemma 2's `<bos>` and `<eos>` states of the empty caption, learned from there | fallback |
-| Q, K, V (fused, GQA), the caption's k, v, the refiner's Linears | fan-in normal | Usui |
+| Q, K, V (fused, GQA), the caption's k, v, the refiner's Linears | half-norm fan-in normal | Usui |
 | Null keys | zero | fallback |
-| Conv block input Linear (B, C, v), grouped 3×3 and output Linear | fan-in normal (`std = 1/√(128 × 9)` on the grouped 3×3) | Usui (Linears tracked; grouped 3×3 full space) |
-| Sigmoid gate projection | fan-in normal (σ ≈ 0.5 at start) | Usui |
-| Attention out-proj | fan-in normal | Usui |
-| SwiGLU up / gate / down | fan-in normal | Usui |
-| Blockwise adaLN bottleneck (`ada_proj`: `width → 32`) | fan-in normal weight, zero bias | Usui (weight, full space); fallback (bias) |
+| Conv block input Linear (B, C, v), grouped 3×3 and output Linear | half-norm fan-in normal (`std = 0.5 / √(128 × 9)` on the grouped 3×3) | Usui (Linears tracked; grouped 3×3 full space) |
+| Sigmoid gate projection | half-norm fan-in normal (σ ≈ 0.5 at start) | Usui |
+| Attention out-proj | half-norm fan-in normal | Usui |
+| SwiGLU up / gate / down | half-norm fan-in normal | Usui |
+| Blockwise adaLN bottleneck (`ada_proj`: `width → 32`) | half-norm fan-in normal weight, zero bias | Usui (weight, full space); fallback (bias) |
 | Blockwise adaLN per-block projections (`ada_blocks` `[depth, 4 × width, 32]`) | zero | Usui (full space, per-block ceiling `√(4 × width)`) |
 | Refiner gates | zero | fallback |
 | MLP `SplitRMSNorm` 2-scalar gains, refiner branch-norm gains, QK-RMSNorm gains, biases | ones / zero | fallback |
@@ -93,10 +93,10 @@ At step 0 the zero `ada_blocks` and zero refiner gates make every block and ever
 
 ## 6. Optimizer: UsuiTrack
 
-- Every 2-D `Linear` weight and every 3-D stacked linear/conv map (each grouped conv kernel `[width // 128, 128, 128 × 9]` and `ada_blocks` `[depth, 4 × width, 32]`) trains on `UsuiTrack` (`usuitrack >= 0.3.0`) with `max_norm = √fan_out` per matrix slice and no weight decay. Every matrix steps by `lr · max_norm` (moving zero-initialized matrices like `ada_blocks` from step 1, with every shape and rank scaling uniformly in radians) and is radially capped at `‖W‖_F ≤ max_norm` (`√128` per conv group slice, `√(4 × width)` per block slice of `ada_blocks`).
+- Every 2-D `Linear` weight and every 3-D stacked linear/conv map (each grouped conv kernel `[width // 128, 128, 128 × 9]` and `ada_blocks` `[depth, 4 × width, 32]`) trains on `UsuiTrack` (`usuitrack >= 0.3.1`, smooth `eigh`-free post-polar alignment gate) with `max_norm = √fan_out` per matrix slice and no weight decay. Every matrix steps by `lr · max_norm` (moving zero-initialized matrices like `ada_blocks` from step 1, with every shape and rank scaling uniformly in radians) and is radially capped at `‖W‖_F ≤ max_norm` (`√128` per conv group slice, `√(4 × width)` per block slice of `ada_blocks`).
 - Frame size: one rank fraction for 2-D `Linear` weights (`rank_fraction = 0.1` on the trunk); matrices whose rank reaches half their shorter side (such as `ada_proj` `[32, width]` at `r = 32`) step in their full space with no frame. 3-D non-`Linear` stacks (`conv_weight`, `ada_blocks`) set `rank_fraction = 1.0` so they always step in their full space (`r = 128` and `r = 32`) on standard autograd. Every tracked matrix is framed on its input side (`side = "right"`).
 - Frames are drawn at random on the parameter's device when the optimizer is built (private generator seeded at `0`, leaving training RNG untouched).
-- Linear LR warmup on both optimizers, then a constant lr (`usui_lr = 0.004`, `beta = 0.98`, `fallback_lr = 0.0025` on the trunk). An anneal decays Usui's lr by a cosine to `1e-5` (and the fallback's by the same factor), either over trailing `anneal_steps` of a single run or as a separate continuation run from a checkpoint. Short-run comparisons take 5000 constant-lr steps plus a 1000-step trailing cooldown (`6000` steps total) and are judged on the annealed score. No EMA of the weights, no merging of checkpoints.
+- Linear LR warmup on both optimizers, then a constant lr (`usui_lr = 0.0025`, `beta = 0.98`, `fallback_lr = 0.0025` on the trunk). An anneal decays Usui's lr by a cosine to `1e-5` (and the fallback's by the same factor), either over trailing `anneal_steps` of a single run or as a separate continuation run from a checkpoint. Short-run comparisons take 5000 constant-lr steps plus a 1000-step trailing cooldown (`6000` steps total) and are judged on the annealed score. No EMA of the weights, no merging of checkpoints.
 - Everything else (norms, biases, refiner gates, null tokens/keys) trains on Usui's fallback, `StochasticAdamW`, at its default betas and without weight decay.
 - Weight gradients for subspace-tracked `Linear`s flow through Usui's `Molegrad` (no `G` formed); full-space matrices stay on standard PyTorch autograd; batches are built by gradient accumulation over micro-batches.
 - Precision: the model's parameters and activations are bf16; both optimizers write with stochastic rounding.
