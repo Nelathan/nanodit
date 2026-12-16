@@ -60,6 +60,11 @@ entry points to where its evidence lives. The measurements that stood here befor
   is exactly zero. A test of "nothing moved" holds to a tolerance on CUDA.
 - Under `Molegrad`, `G` is never materialized so `usuitrack` omits `grad_capture`; tracker health is read via
   `moment_participation`, `aim_orthogonal_share`, and `transport_speed` (`usuitrack.diagnostics.READS`).
+- `UsuiTrack.weight_reads` computes global `weights/stable_rank` and `weights/participation` as an unweighted mean over
+  every 2-D matrix and every slice of every 3-D stack; changing a 3-D stack's slice count (such as `CONV_GROUP` changing
+  `conv_weight` from `54` to `432` full-rank slices) shifts the global averages by slice-count reweighting alone.
+  Compare per-role `stable_rank/<role>` and `participation/<role>` across architectures with different slice counts
+  (`log/2026-12-16-conv-group-sweep.md`).
 - A grouped conv behind scale-invariant `F.rms_norm` trained by unbounded `StochasticAdamW` (`weight_decay = 0`)
   drifts far above its init norm and collapses in normalized stable rank compared to the same kernel trained by
   full-rank Usui under a per-group `√fan_out` Frobenius ceiling (log 2026-11-27-usui-fixed-bounds-and-conv).

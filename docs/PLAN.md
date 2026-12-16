@@ -260,14 +260,18 @@ Open:
   1. Revisit the conv formula (`out(c * read_n)`, whether a linear can be shaved off) and sweep
      `CONV_GROUP` (`32, 64, 128, 256`) at 24 blocks. *Decided* (2026-12-16, archive `2026-12-16-conv-group-softfloor`):
      per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus` scalars/block initialized at
-     `0.5`) merged into `main` (`8c8f28d`) and `SPEC §3, §5, §6`. Next: unconfounded `CONV_GROUP` sweep (`64, 32, 256`
-     against `128` trunk), then drop-`b` (`3W → 2W`) and GQA-grouped conv.
+     `0.5`) merged into `main` (`8c8f28d`) and `SPEC §3, §5, §6`. *Measured* (2026-12-16,
+     `log/2026-12-16-conv-group-sweep.md`): unconfounded 4-point `CONV_GROUP` sweep (`32, 64, 128, 256`, full-rank Usui
+     `max_norm = √G`) places the diminishing-returns knee at `G = 128` (`32 → 64 → 128` improves `t = 0.1–1.0` cleanly;
+     `128 → 256` flattens on `t = 0.1–1.0` while costing `+15.9M` params and `−7.0%` throughput, losing on equal
+     wall-clock; awaiting maintainer decision to close `CONV_GROUP = 128`). Next candidates: drop-`b` (`3W → 2W`,
+     `−10.6M` params) and GQA-grouped conv.
   2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
      `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, active topic (`CONV_GROUP = 64, 32, 256` sweep running).
+  State: open, active topic (`CONV_GROUP` sweep measured, awaiting closure decision and next G10 arm).
 
 ---
 
