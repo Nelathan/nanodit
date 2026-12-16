@@ -313,7 +313,7 @@ def test_a_small_c_makes_a_small_conv_write(prompt):
     open_gates(model)
     block = model.blocks[0]
     model.ada_blocks.data.view(len(model.blocks), N_MOD, model.width, ADA_DIM)[0, GATE_ROWS[1]] = 0  # the MLP's gate: the change is the conv's alone
-    block.conv_in.weight.data[block.width:2 * block.width] *= 1e-3  # C's rows
+    block.conv_in.weight.data[:block.width] *= 1e-3  # C's rows
     seen = {}
     block.register_forward_hook(lambda module, args, out: seen.update(stream_in=args[0], stream_out=out))
     model(torch.randn(1, 2, 64, 64), torch.rand(1), prompt.rows(0, 1))

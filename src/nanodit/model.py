@@ -151,7 +151,7 @@ class Block(nn.Module):
             self.conv_weight = nn.Parameter(torch.empty(width // CONV_GROUP, CONV_GROUP, CONV_GROUP * 9))
             self.conv_sink = nn.Parameter(torch.full((width // CONV_GROUP,), math.log(math.expm1(CONV_SINK_INIT))))
             self.out = nn.Linear(width, width, bias=False)
-            self.conv_in = nn.Linear(width, 3 * width, bias=False)  # B, C and v
+            self.conv_in = nn.Linear(width, 2 * width, bias=False)  # C and v
         else:
             self.qkv = nn.Linear(width, width + 2 * self.kv_heads * HEAD_DIM, bias=False)
             self.gate = nn.Linear(width, width, bias=False)
@@ -179,9 +179,9 @@ class Block(nn.Module):
         # unit RMS, so the slice's share of the read is set by the slice alone
         y = x * gain_a[:, None]
         if self.is_conv:
-            b, c, v = self.conv_in(y).chunk(3, dim=-1)
+            c, v = self.conv_in(y).chunk(2, dim=-1)
             w_conv = self.conv_weight.view(self.width, CONV_GROUP, 3, 3)
-            read = F.conv2d((b * v).transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
+            read = F.conv2d(v.transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
             # Per-group soft-floor RMSNorm: read_g / sqrt(mean(read_g²) + ε_g²). Bounded (< 1) per group while
             # preserving quiet 3x3 neighborhoods without hacking a DC sink channel; the norm sits on the read, not after
             # `out`, so a small C or quiet neighborhood makes a small write.
