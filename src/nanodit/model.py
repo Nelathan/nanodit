@@ -20,7 +20,7 @@ N_MOD = 4  # scale and gate for the token mixer (attention or conv), then for th
 GATE_ROWS = (1, 3)
 ADA_DIM = 32  # bottleneck width feeding every block's per-channel modulation from time_mlp(t)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
-CONV_GROUP = 128  # channels per conv group: each output channel reads its group's channels at each tap
+CONV_GROUP = 64  # channels per conv group: each output channel reads its group's channels at each tap
 CONV_SINK_INIT = 0.5  # initial per-group soft-floor RMSNorm sink ε_g = softplus(conv_sink)
 KV_RATIO = 4  # query heads per key/value head
 REFINER_DEPTH = 2  # caption refiner blocks over the token states
@@ -146,7 +146,7 @@ class Block(nn.Module):
         self.is_conv = mixer == "conv"
         if self.is_conv:
             assert width % CONV_GROUP == 0
-            # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [128, 1152] map for full-rank UsuiTrack,
+            # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [64, 576] map for full-rank UsuiTrack,
             # zero-copy reshaped to [width, CONV_GROUP, 3, 3] for F.conv2d.
             self.conv_weight = nn.Parameter(torch.empty(width // CONV_GROUP, CONV_GROUP, CONV_GROUP * 9))
             self.conv_sink = nn.Parameter(torch.full((width // CONV_GROUP,), math.log(math.expm1(CONV_SINK_INIT))))
