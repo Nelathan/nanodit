@@ -332,12 +332,13 @@ def test_a_conv_block_mixes_only_neighbouring_tokens(prompt):
 
 def test_a_conv_channel_reads_the_channels_of_its_group_and_no_others():
     blk = build(layout=PAIR).blocks[0]
-    x = torch.zeros(1, 512, 8, 8)
-    x[0, CONV_GROUP + 5, 4, 4] = 1  # one channel of the second group
-    out = torch.nn.functional.conv2d(x, blk.conv_weight.view(512, CONV_GROUP, 3, 3), padding=1, groups=512 // CONV_GROUP)
+    ratio = blk.conv_groups // blk.conv_kv_groups
+    x = torch.zeros(1, blk.conv_kv_groups * CONV_GROUP, 8, 8)
+    x[0, CONV_GROUP + 5, 4, 4] = 1  # one channel of the second shared v group
+    out = torch.nn.functional.conv2d(x, blk.conv_weight.view(512, CONV_GROUP, 3, 3), padding=1, groups=blk.conv_kv_groups)
     moved = out.abs().amax((0, 2, 3)) > 0
     expected = torch.zeros(512, dtype=torch.bool)
-    expected[CONV_GROUP : 2 * CONV_GROUP] = True
+    expected[ratio * CONV_GROUP : 2 * ratio * CONV_GROUP] = True
     assert torch.equal(moved, expected)
 
 

@@ -21,6 +21,7 @@ GATE_ROWS = (1, 3)
 ADA_DIM = 32  # bottleneck width feeding every block's per-channel modulation from time_mlp(t)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
 CONV_GROUP = 64  # channels per conv group: each output channel reads its group's channels at each tap
+CONV_KV_RATIO = 2  # output conv groups per shared input value group (6 KV groups at d768)
 CONV_SINK_INIT = 0.5  # initial per-group soft-floor RMSNorm sink ε_g = softplus(conv_sink)
 KV_RATIO = 4  # query heads per key/value head
 REFINER_DEPTH = 2  # caption refiner blocks over the token states
@@ -146,12 +147,15 @@ class Block(nn.Module):
         self.is_conv = mixer == "conv"
         if self.is_conv:
             assert width % CONV_GROUP == 0
+            self.conv_groups = width // CONV_GROUP
+            self.conv_kv_groups = max(1, self.conv_groups // CONV_KV_RATIO)
+            assert self.conv_groups % self.conv_kv_groups == 0
             # [groups, CONV_GROUP, CONV_GROUP * 9]: each group is a 2D [64, 576] map for full-rank UsuiTrack,
-            # zero-copy reshaped to [width, CONV_GROUP, 3, 3] for F.conv2d.
-            self.conv_weight = nn.Parameter(torch.empty(width // CONV_GROUP, CONV_GROUP, CONV_GROUP * 9))
-            self.conv_sink = nn.Parameter(torch.full((width // CONV_GROUP,), math.log(math.expm1(CONV_SINK_INIT))))
+            # zero-copy reshaped to [width, CONV_GROUP, 3, 3] for F.conv2d(..., groups=conv_kv_groups).
+            self.conv_weight = nn.Parameter(torch.empty(self.conv_groups, CONV_GROUP, CONV_GROUP * 9))
+            self.conv_sink = nn.Parameter(torch.full((self.conv_groups,), math.log(math.expm1(CONV_SINK_INIT))))
             self.out = nn.Linear(width, width, bias=False)
-            self.conv_in = nn.Linear(width, 2 * width, bias=False)  # C and v
+            self.conv_in = nn.Linear(width, width + self.conv_kv_groups * CONV_GROUP, bias=False)  # C and shared v
         else:
             self.qkv = nn.Linear(width, width + 2 * self.kv_heads * HEAD_DIM, bias=False)
             self.gate = nn.Linear(width, width, bias=False)
@@ -179,13 +183,14 @@ class Block(nn.Module):
         # unit RMS, so the slice's share of the read is set by the slice alone
         y = x * gain_a[:, None]
         if self.is_conv:
-            c, v = self.conv_in(y).chunk(2, dim=-1)
+            kv_dim = self.conv_kv_groups * CONV_GROUP
+            c, v = self.conv_in(y).split([self.width, kv_dim], dim=-1)
             w_conv = self.conv_weight.view(self.width, CONV_GROUP, 3, 3)
-            read = F.conv2d(v.transpose(1, 2).reshape(B, self.width, h, w), w_conv, padding=1, groups=self.width // CONV_GROUP).flatten(2).transpose(1, 2)
+            read = F.conv2d(v.transpose(1, 2).reshape(B, kv_dim, h, w), w_conv, padding=1, groups=self.conv_kv_groups).flatten(2).transpose(1, 2)
             # Per-group soft-floor RMSNorm: read_g / sqrt(mean(read_g²) + ε_g²). Bounded (< 1) per group while
             # preserving quiet 3x3 neighborhoods without hacking a DC sink channel; the norm sits on the read, not after
             # `out`, so a small C or quiet neighborhood makes a small write.
-            read_g = read.unflatten(-1, (self.width // CONV_GROUP, CONV_GROUP))
+            read_g = read.unflatten(-1, (self.conv_groups, CONV_GROUP))
             floor_sq = F.softplus(self.conv_sink.float()).square()  # [groups] in fp32
             inv_rms = (read_g.float().square().mean(dim=-1, keepdim=True) + floor_sq[:, None] + 1e-6).rsqrt().to(read.dtype)
             x = self.write(x, alpha_a[:, None] * self.out(c * (read_g * inv_rms).flatten(-2)))
