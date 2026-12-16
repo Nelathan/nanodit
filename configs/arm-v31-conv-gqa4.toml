@@ -1,5 +1,5 @@
 # G10 drop-b arm: 2W conv_in (C and v only, no pre-conv sender gate B) on CONV_GROUP = 64 + soft-floor RMSNorm.
-name = "arm-v31-conv-gqa6"
+name = "arm-v31-conv-gqa4"
 runs_dir = "/mnt/mars/ai/nanodit/runs"
 resolution = 128
 dataset = "/run/media/djg/vel-ssd/nanodit/set_128"

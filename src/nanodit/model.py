@@ -21,7 +21,7 @@ GATE_ROWS = (1, 3)
 ADA_DIM = 32  # bottleneck width feeding every block's per-channel modulation from time_mlp(t)
 MLP_RATIO = 4  # SwiGLU hidden over the stream width
 CONV_GROUP = 64  # channels per conv group: each output channel reads its group's channels at each tap
-CONV_KV_RATIO = 2  # output conv groups per shared input value group (6 KV groups at d768)
+CONV_KV_RATIO = 3  # output conv groups per shared input value group (4 KV groups at d768)
 CONV_SINK_INIT = 0.5  # initial per-group soft-floor RMSNorm sink ε_g = softplus(conv_sink)
 KV_RATIO = 4  # query heads per key/value head
 REFINER_DEPTH = 2  # caption refiner blocks over the token states
