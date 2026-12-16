@@ -241,8 +241,9 @@ Its own topic doc: `topics/weight-spectra.md` (the spectra of the pinned five-ep
 
 ### G10. The conv block's projections and padding
 
-The conv replaces attention in three of every four blocks (SPEC §3). *Decided* (2026-11-24, archive
-2026-11-24-conv-groups-128): a 3×3 kernel over groups of 128 channels, in the layout (conv, conv, attention, conv).
+The conv replaces attention in three of every four blocks (SPEC §3). *Decided* (2026-12-16, archive
+2026-12-16-conv-group-64; superseding archive 2026-11-24-conv-groups-128): a 3×3 kernel over groups of 64 channels
+with per-group soft-floor RMSNorm (archive 2026-12-16-conv-group-softfloor), in the layout (conv, conv, attention, conv).
 Open:
 - **The B, C and v projections thinned.** `conv_in` is 3 × 768² multiply-adds per token, against 9 × 768 × 128 for
   the 3×3 kernel over groups of 128. *Hypothesis*: B, C and v need fewer channels or a low rank. Settle: one arm with
@@ -257,21 +258,16 @@ Open:
   (same `1.000 × lr` spectral and relative step at every `CONV_GROUP`), and its normalized stable rank at `G = 128`
   (`0.35–0.45`, i.e. 45–58 effective singular directions per group) points toward `G = 32–64`. Open directions
   (`topics/block-design.md`):
-  1. Revisit the conv formula (`out(c * read_n)`, whether a linear can be shaved off) and sweep
-     `CONV_GROUP` (`32, 64, 128, 256`) at 24 blocks. *Decided* (2026-12-16, archive `2026-12-16-conv-group-softfloor`):
-     per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus` scalars/block initialized at
-     `0.5`) merged into `main` (`8c8f28d`) and `SPEC §3, §5, §6`. *Measured* (2026-12-16,
-     `log/2026-12-16-conv-group-sweep.md`): unconfounded 4-point `CONV_GROUP` sweep (`32, 64, 128, 256`, full-rank Usui
-     `max_norm = √G`) places the diminishing-returns knee at `G = 128` (`32 → 64 → 128` improves `t = 0.1–1.0` cleanly;
-     `128 → 256` flattens on `t = 0.1–1.0` while costing `+15.9M` params and `−7.0%` throughput, losing on equal
-     wall-clock; awaiting maintainer decision to close `CONV_GROUP = 128`). Next candidates: drop-`b` (`3W → 2W`,
-     `−10.6M` params) and GQA-grouped conv.
+  1. Revisit the conv formula (`out(c * read_n)`, whether a linear can be shaved off). *Decided* (2026-12-16):
+     per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, archive `2026-12-16-conv-group-softfloor`, merged
+     `8c8f28d`) and `CONV_GROUP = 64` (`log/2026-12-16-conv-group-sweep.md`, archive `2026-12-16-conv-group-64`, merged
+     into `main` and `SPEC §3, §5, §6`). Next: drop-`b` (`3W → 2W`, `−10.6M` params) on `G = 64`, then GQA-grouped conv.
   2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
      `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
-     matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64` or `128`), then test GQA-style shared
+     matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64`), then test GQA-style shared
      sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
      than identity").
-  State: open, active topic (`CONV_GROUP` sweep measured, awaiting closure decision and next G10 arm).
+  State: open, active topic (launching drop-`b` `3W → 2W` on `CONV_GROUP = 64`).
 
 ---
 

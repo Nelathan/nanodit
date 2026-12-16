@@ -102,11 +102,10 @@ with LFM2's `out(c * rms_norm(conv(b * v)))` formula. Open directions once K3 + 
      `8c8f28d`): per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, 6 learned `softplus` scalars/block
      initialized at `0.5`) replaced bare global `F.rms_norm(read, (768,))`, eliminating the late-block emergent DC sink,
      cross-group crushing, and zero-padded border write inflation at zero speed cost (`485.5` vs `483.9 img/s`).
-   - *Measured* (2026-12-16, `log/2026-12-16-conv-group-sweep.md`): unconfounded 4-point `CONV_GROUP` sweep
-     (`32, 64, 128, 256`, full-rank Usui `max_norm = √G`, `220 W`) shows a clean diminishing-returns knee at `G = 128`
-     (`32 → 64 → 128` improves `t = 0.1–1.0` monotonically; `128 → 256` flattens on `t = 0.1–1.0` at `−7.0%` throughput
-     and `+15.9M` params, losing on equal wall-clock; awaiting maintainer confirmation to keep `G = 128`). Next:
-     drop-`b` (`3W → 2W`) and GQA-grouped conv.
+   - *Decided* (2026-12-16, archive `2026-12-16-conv-group-64`, `log/2026-12-16-conv-group-sweep.md`): unconfounded
+     4-point `CONV_GROUP` sweep (`32, 64, 128, 256`, full-rank Usui `max_norm = √G`, `220 W`) settled on **`G = 64`**
+     (equal-wall-clock tie with `128` at `499.3` vs `485.5 img/s`, `−8.0M` params, `−1 GB` VRAM, preferred 6k samples;
+     merged into `main` and `SPEC §3, §5, §6`). Next: drop-`b` (`3W → 2W`) on `G = 64`, then GQA-grouped conv.
 2. **Multi-head topic-matched sender × receiver local conv:** instead of one flat 768-d `B`/`C` filter, split each
    token's local interface into `64`-d or `128`-d heads (e.g. 12 topics per patch: 12 topics a patch advertises to
    neighbors as sender/key `B`, and 12 topics it asks from neighbors as receiver/query `C`, matched per topic across

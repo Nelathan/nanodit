@@ -18,15 +18,16 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
 `2026-12-13-mlp-norm-2scalar`), **analytical Wiener `k(t)·x_t` slice start + `c_in(t)` readout** (archive
 `2026-12-13-k3-wiener-notaps`), **half-norm weight init `INIT_SCALE = 0.5` + `usuitrack 0.3.1` at `usui_lr = 0.0025`,
 `beta = 0.98`, `rank_fraction = 0.1`, `fallback_lr = 0.0025`** (archive `2026-12-16-usuitrack-v31-and-half-norm-init`),
-and **per-group soft-floor RMSNorm on the conv read** (archive `2026-12-16-conv-group-softfloor`, merged `8c8f28d`).
+**per-group soft-floor RMSNorm on the conv read** (archive `2026-12-16-conv-group-softfloor`, merged `8c8f28d`), and
+**`CONV_GROUP = 64`** (`12` groups/block, `245.52M` params, archive `2026-12-16-conv-group-64`).
 
 - **`tiny-dit → nanodit` migration complete (`7738653`):** `/mnt/mars/ai/nanodit`, `/run/media/djg/vel-ssd/nanodit`,
   `/mnt/luna/nanodit`, `wandb_project = "nanodit"` in `configs/trunk-6k.toml` and `configs/a6-1ep.toml`.
-- **Current 6k trunk reference (`arm-v31-conv-group-softfloor`, wandb `6bk9q6ym`, `log/2026-12-16-conv-group-softfloor.md`):**
-  - **HO 6k:** `1.22371` (`R² = 0.63485`, `low/mid/high = 0.8140 / 0.6881 / 0.6251`), HO 5k `1.24097`.
-  - **LU 6k:** `1.26730` (`R² = 0.61669`, `low/mid/high = 0.7400 / 0.6521 / 0.6106`), LU 5k `1.28092`.
-  - **Throughput:** `485.5 img/s` at 220 W (`nonfinite_grads = 0`, `norm_ratio = 0.99949`, `sr = 0.20882`,
-    `part = 0.49311`; prior pre-softfloor reference `arm-v31-init-half-norm` was `1.22368 / 1.26760` at `483.9 img/s`).
+- **Current 6k trunk reference (`arm-v31-conv-g64`, wandb `48wdhv4r`, `log/2026-12-16-conv-group-sweep.md`):**
+  - **HO 6k:** `1.22419` (`R² = 0.63460`, `low/mid/high = 0.8138 / 0.6879 / 0.6249`), HO 5k `1.24169`.
+  - **LU 6k:** `1.26779` (`R² = 0.61652`, `low/mid/high = 0.7405 / 0.6523 / 0.6104`), LU 5k `1.28223`.
+  - **Throughput:** `499.3 img/s` at 220 W (`8796 MiB` VRAM, `nonfinite_grads = 0`, `norm_ratio = 0.99949`; prior `G = 128`
+    reference `arm-v31-conv-group-softfloor` was `1.22371 / 1.26730` at `485.5 img/s`, `9777 MiB`).
 - **Closed on 2026-12-16 (PLAN C2):**
   - `beta = 0.95 / usui_lr = 0.0040` (`lr_eff`-matched) lost by `+0.00258` HO / `+0.00342` LU (`1.22722 / 1.27150`).
   - `rank_fraction = 0.05` gained `+8.8%` speed (`526.5` vs `483.9 img/s`) but regressed `+0.01482` HO / `+0.01289` LU.
@@ -40,13 +41,10 @@ and **per-group soft-floor RMSNorm on the conv read** (archive `2026-12-16-conv-
 ### Active topic: Conv block redesign (PLAN G10, `topics/block-design.md`)
 
 1. **Per-group soft-floor conv RMSNorm merged (`8c8f28d`, archive `2026-12-16-conv-group-softfloor`, `log/2026-12-16-conv-group-softfloor.md`).**
-2. **Completed — unconfounded 4-point `CONV_GROUP` sweep (`32, 64, 128, 256`, `log/2026-12-16-conv-group-sweep.md`):**
-   - `G = 32` (`464f6la8`, `508.0 img/s`, `241.54M`): `1.22521` (`+0.00150`) HO / `1.26940` (`+0.00210`) LU.
-   - `G = 64` (`48wdhv4r`, `499.3 img/s`, `245.52M`): `1.22419` (`+0.00048`) HO / `1.26779` (`+0.00048`) LU.
-   - `G = 128` (`6bk9q6ym`, `485.5 img/s`, `253.48M`): `1.22371` (`0.00000`) HO / `1.26730` (`0.00000`) LU.
-   - `G = 256` (`c90uxf0f`, `451.3 img/s`, `269.40M`): `1.22290` (`−0.00081`) HO / `1.26699` (`−0.00031`) LU.
-   - Knee sits at **`G = 128`** (on `t = 0.1–1.0`, `128 → 256` is flat `−0.00013 / +0.00029` while losing `+0.00080 / +0.00120` on equal wall-clock at `−7.0%` speed; awaiting maintainer decision to close `CONV_GROUP = 128`).
-3. **Waiting on maintainer decision:** close `CONV_GROUP` at `128` and choose the next G10 arm — **drop `b` (`3W → 2W`, `−10.6M` params)** vs **GQA-grouped conv**.
+2. **`CONV_GROUP = 64` merged (archive `2026-12-16-conv-group-64`, `log/2026-12-16-conv-group-sweep.md`):** equal-wall-clock
+   tie with `G = 128` (`499.3` vs `485.5 img/s`, `−7.96M` params, `−1 GB` VRAM, preferred 6k samples).
+3. **Running next:** `arm-v31-conv-drop-b` (`arm/conv-drop-b` on `CONV_GROUP = 64`, `conv_in` `3W → 2W`, `C` and `v` only,
+   `234.90M` params `−10.62M`, `180 W`), followed by GQA-grouped conv.
 
 ## Parked topics (in priority order, one at a time)
 
@@ -64,21 +62,20 @@ Under `/mnt/mars/ai/nanodit/runs/`; each run keeps its logs, `config.toml`, `eva
   `arm-v31-conv-g32`, `arm-v31-conv-g64`, `arm-v31-conv-g256`, and incompatible pre-softfloor `arm-v31-init-half-norm`.
 - Older pre-a6 references: `a5-1ep` (all), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep` (32173) + anneal (38173),
   and 8-block `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000).
-- Power limit: currently `220 W` after reboot (all four `CONV_GROUP` sweep runs measured at `220 W`; standard timed
-  reference cap is `200 W`, maintainer prefers `180 W` for quiet operation via `pkexec nvidia-smi -pl 180`).
-- Training: idle (awaiting maintainer decision on `CONV_GROUP` closure and next G10 arm).
+- Power limit: set to **`180 W`** (`pkexec` / maintainer terminal) for quiet operation.
+- Training: launching `arm-v31-conv-drop-b` at `180 W`.
 
 ## Branches
 
 - `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.1`, Python 3.15 / `torch 2.15+cu134`,
   blockwise adaLN, zero long skips, `SplitRMSNorm`, analytical Wiener `k(t)·x_t` start + `c_in(t)` readout,
-  `INIT_SCALE = 0.5`, `usui_lr = 0.0025 / beta = 0.98 / rf = 0.10`, per-group soft-floor conv RMSNorm (`8c8f28d`), and
-  `nanodit` paths/wandb (unpushed).
-- G10 / C2 / C5 / `usuitrack 0.3.x` arm records: `arm/conv-group-256` (`44ee513`), `arm/conv-group-32` (`0e8b79e`),
-  `arm/conv-group-64` (`4bd7f10`), `arm/conv-group-softfloor` (`40be7b9`, merged), `arm/inspan-tan-sq` (`2bae397`),
-  `arm/v31-init-half-norm` (`f6e13f8`, merged), `arm/v3-soft-raw` (`b0225f3`), `arm/v3-hold-prepolar` (`12d06a9`),
-  `arm/v3-hold-gate` (`7b7a826`), `arm/init-half-norm` (`5664388`), `arm/v3-maxnorm-polar-mtz` (`4695f4e`),
-  `arm/v3-aim-polar-mtz` (`458ebcd`), `arm/v3-old-steplaw` (`8728e78`).
+  `INIT_SCALE = 0.5`, `usui_lr = 0.0025 / beta = 0.98 / rf = 0.10`, per-group soft-floor conv RMSNorm (`8c8f28d`),
+  `CONV_GROUP = 64`, and `nanodit` paths/wandb (unpushed).
+- G10 / C2 / C5 / `usuitrack 0.3.x` arm records: `arm/conv-drop-b`, `arm/conv-group-256` (`44ee513`),
+  `arm/conv-group-32` (`0e8b79e`), `arm/conv-group-64` (`4bd7f10`, merged), `arm/conv-group-softfloor` (`40be7b9`, merged),
+  `arm/inspan-tan-sq` (`2bae397`), `arm/v31-init-half-norm` (`f6e13f8`, merged), `arm/v3-soft-raw` (`b0225f3`),
+  `arm/v3-hold-prepolar` (`12d06a9`), `arm/v3-hold-gate` (`7b7a826`), `arm/init-half-norm` (`5664388`),
+  `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/v3-aim-polar-mtz` (`458ebcd`), `arm/v3-old-steplaw` (`8728e78`).
 - Prior arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`),
   `arm/k3-wiener-notaps` (`8208a68`, merged), `arm/k3-unit-w-loss` (`265234b`), `arm/k3-bounded-inout` (`31df060`),
   `arm/mlp-norm-bare` (`63b1735`), `arm/mlp-norm-none` (`88e4496`), `arm/no-skips` (`f6efbec`, merged),
