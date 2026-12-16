@@ -33,6 +33,12 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
     `+0.01289` LU (`1.23946 / 1.28096`) by rank-starving wide SwiGLU layers (`w_down` `r = 64` vs `160`).
   - `INIT_SCALE = 0.5` beat full-norm init at 6/6 HO and 5/6 LU checkpoints (`-0.00096` HO / `-0.00047` LU) and was
     merged into `main` (`f6e13f8`) and `SPEC.md`.
+- **Probed on 2026-12-16 (PLAN C5, parked for 1-epoch):** `arm-v31-inspan-tan-sq` (`vj4gvghb`, branch
+  `arm/inspan-tan-sq` `2bae397`, `log/2026-12-16-inspan-tan-sq.md`) — soft-gated (`‖W‖² / max_norm²`) one-sided
+  in-span tangential projection (`⊥ W Q`) broke the `~1.5× r` rank ceiling (`erank` climbed `2k → 6k` to
+  `1.61–3.03× r`, `+54–78%`, and exact step-6k energy capture rose `0.4666 → 0.5181`), but lost `+0.00258` HO /
+  `+0.00202` LU (`1.22626 / 1.26962`) at 6k by preserving random init noise `W_0` in `W_out` and capping dominant
+  singular values `30–35%` lower. Parked for 1-epoch / delayed or partial-strength testing.
 
 ### Next active topic: Conv block redesign (PLAN G10, `topics/block-design.md`)
 
@@ -60,7 +66,7 @@ Under `/mnt/mars/ai/nanodit/runs/`; each run keeps its logs, `config.toml`, `eva
   `arm-init-half-norm`, and incompatible pre-`SplitRMSNorm` `trunk-6k`.
 - Older pre-a6 references: `a5-1ep` (all), `a5-1ep-anneal6k` (36000, 38173), `a4-ref-1ep` (32173) + anneal (38173),
   and 8-block `a5-d8-base-6k`, `a5-d8-group128-6k`, `a5-d8-a7a5-3333-6k` (step 6000).
-- Power limit: currently `220 W` (standard timed reference cap is `200 W`, `pkexec nvidia-smi -pl 200`; reset before
+- Power limit: currently `180 W` (standard timed reference cap is `200 W`, `pkexec nvidia-smi -pl 200`; reset before
   comparing throughput against older 200 W runs).
 - Training: idle (GPU free).
 
@@ -69,7 +75,7 @@ Under `/mnt/mars/ai/nanodit/runs/`; each run keeps its logs, `config.toml`, `eva
 - `main`: upgraded WIP trunk with PyPI `usuitrack >= 0.3.1`, Python 3.15 / `torch 2.15+cu134`,
   blockwise adaLN, zero long skips, `SplitRMSNorm`, analytical Wiener `k(t)·x_t` start + `c_in(t)` readout,
   `INIT_SCALE = 0.5`, `usui_lr = 0.0025 / beta = 0.98 / rf = 0.10`, and `nanodit` paths/wandb (unpushed).
-- C2 / `usuitrack 0.3.x` arm records: `arm/v31-init-half-norm` (`f6e13f8`, merged), `arm/v3-soft-raw` (`b0225f3`),
+- C2 / C5 / `usuitrack 0.3.x` arm records: `arm/inspan-tan-sq` (`2bae397`), `arm/v31-init-half-norm` (`f6e13f8`, merged), `arm/v3-soft-raw` (`b0225f3`),
   `arm/v3-hold-prepolar` (`12d06a9`), `arm/v3-hold-gate` (`7b7a826`), `arm/init-half-norm` (`5664388`),
   `arm/v3-maxnorm-polar-mtz` (`4695f4e`), `arm/v3-aim-polar-mtz` (`458ebcd`), `arm/v3-old-steplaw` (`8728e78`).
 - Prior arm records: `arm/mlp-norm-2scalar` (`45959aa`, merged), `arm/mlp-pre-wdown-norm` (`4f210f4`),

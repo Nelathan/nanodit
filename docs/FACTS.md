@@ -91,6 +91,13 @@ entry points to where its evidence lives. The measurements that stood here befor
   (`lr · max_norm / ‖W‖`) until `norm_ratio` climbs to `1.0`, scales the un-normed attention `out(v)` path by the
   square of the init factor, and improves annealed loss across both `polar_mtz` and `usuitrack 0.3.1` (`soft_raw`)
   (`log/2026-12-14-init-half-norm.md`, `log/2026-12-16-usuitrack-v31-c2-sweep.md`).
+- On the `max_norm` sphere, radial rescaling and global Gram-Schmidt tangent projection (`ΔW − ⟨Ŵ, ΔW⟩ Ŵ`) share the
+  exact same first-order `O(lr · α)` decay on out-of-frame weight modes `W_out = W (I − Q Q^T)`, which washes out
+  random init noise early but caps steady-state effective rank near `~1.2–2.0× r`. Only **in-span** tangential
+  projection (`⊥ W Q`) eliminates `O(lr · α)` decay on `W_out` (leaving `½ lr²` curvature), letting effective rank
+  climb past `2–3× r` and lifting gradient capture; applied from step 0 via `g = ‖W‖² / max_norm²`, however, it
+  freezes random init noise `W_0` in `W_out` and caps dominant singular values, hurting short 6k loss
+  (`log/2026-12-16-inspan-tan-sq.md`).
 - With `hold()` norming meta channels back to unit RMS after every add, an adjacent skip from block `i` straight into
   block `i + 1` (such as `11 → 12` when `depth // 2` mirrored skips are used at even depth) adds
   a vector to itself: `hold((1 + s) · u) == hold(u)` is invariant to `s > -1`, so its meta scalar drifts purely on bf16
