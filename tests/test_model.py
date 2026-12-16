@@ -391,7 +391,7 @@ def test_a_head_whose_null_key_outweighs_every_key_writes_next_to_nothing(prompt
         block.register_forward_hook(lambda module, args, out: seen.update(stream_in=args[0], stream_out=out))
         model(torch.randn(1, 2, 64, 64), torch.rand(1), prompt.rows(0, 1))
         changes[along] = (seen["stream_out"] - seen["stream_in"]).abs().max()
-    assert changes[True] < 0.02 and changes[False] > 0.5
+    assert changes[True] < 0.02 and changes[False] > 0.2  # INIT_SCALE=0.5 scales un-normed out(v) by 0.25x at init
 
 
 def open_refiner(model):

@@ -29,8 +29,16 @@ def test_split_covers_every_parameter_once_and_routes_by_role():
                 assert is_full(p.shape[-2:], rank(p.shape[-2:], g["rank_fraction"]))
             else:
                 assert g["rank_fraction"] == 0.1
-    # Neutral identity init: per-block ada_blocks starts at exact zero (moved from zero under max_norm)
+    # Neutral identity init: per-block ada_blocks starts at exact zero (moved from zero under max_norm),
+    # while every non-zero Usui matrix starts at ~0.5 * max_norm (INIT_SCALE = 0.5).
     assert model.ada_blocks.abs().max().item() == 0.0
+    for g in matrix.param_groups:
+        ceiling = g["max_norm"]
+        for p in g["params"]:
+            if p is model.ada_blocks:
+                continue
+            ratios = torch.linalg.vector_norm(p.detach().float(), dim=(-2, -1)) / ceiling
+            assert (ratios > 0.45).all() and (ratios < 0.55).all(), (names[id(p)], ratios)
 
 
 @needs_cuda

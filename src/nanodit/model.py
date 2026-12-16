@@ -215,14 +215,17 @@ class Block(nn.Module):
         return read.transpose(1, 2).reshape(B, N, self.width)
 
 
+INIT_SCALE = 0.5  # start non-zero Usui weights at 0.5 * sqrt(fan_out) (75% clean squared-norm budget)
+
+
 @torch.no_grad()
 def fan_in_normal(m: nn.Module) -> None:
     if isinstance(m, nn.Linear):
-        m.weight.normal_(0, m.in_features**-0.5)
+        m.weight.normal_(0, INIT_SCALE * m.in_features**-0.5)
         if m.bias is not None:
             m.bias.zero_()
     elif isinstance(m, Block) and m.is_conv:
-        m.conv_weight.normal_(0, (CONV_GROUP * 9) ** -0.5)
+        m.conv_weight.normal_(0, INIT_SCALE * (CONV_GROUP * 9) ** -0.5)
 
 
 class CaptionRefinerBlock(nn.Module):
