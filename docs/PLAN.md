@@ -261,13 +261,15 @@ Open:
   1. Revisit the conv formula (`out(c * read_n)`, whether a linear can be shaved off). *Decided* (2026-12-16):
      per-group soft-floor RMSNorm (`read_g / √(mean(read_g²) + ε_g²)`, archive `2026-12-16-conv-group-softfloor`, merged
      `8c8f28d`) and `CONV_GROUP = 64` (`log/2026-12-16-conv-group-sweep.md`, archive `2026-12-16-conv-group-64`, merged
-     into `main` and `SPEC §3, §5, §6`). Next: drop-`b` (`3W → 2W`, `−10.6M` params) on `G = 64`, then GQA-grouped conv.
+     into `main` and `SPEC §3, §5, §6`). *Measured* (2026-12-17, `log/2026-12-17-conv-drop-b-and-gqa.md`): dropping `b`
+     (`3W → 2W`, `234.90M`, `−10.62M`) at `180 W` ran `500.8 img/s`, held loss (`1.22492 / 1.26882`, `+0.00073 / +0.00103`),
+     and eliminated `t = 0.85` read spiking (`4.08–19.02× → 1.25–1.98×`); GQA-conv (`CONV_KV_RATIO = 2, 3, 4` on `drop-b`)
+     saved another `5.3–8.0M` params with `gqa3` (`4:1`, `226.94M`, `503.1 img/s`) best at `+0.00093` HO / `+0.00015` LU
+     over `drop-b`. Awaiting maintainer decision on merging `drop-b` (or `gqa3`).
   2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
      `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
-     matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64`), then test GQA-style shared
-     sender/value heads (`4` or `6` of `12`) while keeping receiver/query heads unshared ("tokens have more questions
-     than identity").
-  State: open, active topic (launching drop-`b` `3W → 2W` on `CONV_GROUP = 64`).
+     matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64`).
+  State: open, active topic (`drop-b` + `gqa6/gqa4/gqa3` measured; awaiting merge decision).
 
 ---
 

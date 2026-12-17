@@ -105,7 +105,11 @@ with LFM2's `out(c * rms_norm(conv(b * v)))` formula. Open directions once K3 + 
    - *Decided* (2026-12-16, archive `2026-12-16-conv-group-64`, `log/2026-12-16-conv-group-sweep.md`): unconfounded
      4-point `CONV_GROUP` sweep (`32, 64, 128, 256`, full-rank Usui `max_norm = √G`, `220 W`) settled on **`G = 64`**
      (equal-wall-clock tie with `128` at `499.3` vs `485.5 img/s`, `−8.0M` params, `−1 GB` VRAM, preferred 6k samples;
-     merged into `main` and `SPEC §3, §5, §6`). Next: drop-`b` (`3W → 2W`) on `G = 64`, then GQA-grouped conv.
+     merged into `main` and `SPEC §3, §5, §6`).
+   - *Measured* (2026-12-17, `log/2026-12-17-conv-drop-b-and-gqa.md`): `drop-b` (`arm/conv-drop-b`, `3W → 2W`, `234.90M`)
+     ran `500.8 img/s` at `180 W`, held loss (`1.22492 / 1.26882`, `+0.00073 / +0.00103`), and eliminated `t = 0.85` read
+     spiking (`4.08–19.02× → 1.25–1.98×`); GQA-conv (`CONV_KV_RATIO = 2, 3, 4`) saved `5.3–8.0M` more params, with `gqa3`
+     (`4:1`, `226.94M`, `503.1 img/s`) best at `+0.00093` HO / `+0.00015` LU over `drop-b`. Awaiting merge decision.
 2. **Multi-head topic-matched sender × receiver local conv:** instead of one flat 768-d `B`/`C` filter, split each
    token's local interface into `64`-d or `128`-d heads (e.g. 12 topics per patch: 12 topics a patch advertises to
    neighbors as sender/key `B`, and 12 topics it asks from neighbors as receiver/query `C`, matched per topic across

@@ -43,8 +43,12 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
 1. **Per-group soft-floor conv RMSNorm merged (`8c8f28d`, archive `2026-12-16-conv-group-softfloor`, `log/2026-12-16-conv-group-softfloor.md`).**
 2. **`CONV_GROUP = 64` merged (archive `2026-12-16-conv-group-64`, `log/2026-12-16-conv-group-sweep.md`):** equal-wall-clock
    tie with `G = 128` (`499.3` vs `485.5 img/s`, `−7.96M` params, `−1 GB` VRAM, preferred 6k samples).
-3. **Running next:** `arm-v31-conv-drop-b` (`arm/conv-drop-b` on `CONV_GROUP = 64`, `conv_in` `3W → 2W`, `C` and `v` only,
-   `234.90M` params `−10.62M`, `180 W`), followed by GQA-grouped conv.
+3. **Measured (2026-12-17, `log/2026-12-17-conv-drop-b-and-gqa.md`, all at `180 W`):**
+   - `arm-v31-conv-drop-b` (`ca005m8w`, `arm/conv-drop-b` `0e27646`, `234.90M`, `−10.62M`): `1.22492 / 1.26882`
+     (`+0.00073 / +0.00103` vs `g64`), `500.8 img/s`, eliminates `t = 0.85` read spiking (`4.08–19.02× → 1.25–1.98×`).
+   - GQA-conv (`CONV_KV_RATIO = 2, 3, 4` on `drop-b`): `gqa6` (`229.59M`, `488.8 img/s`, `1.22649 / 1.26960`), `gqa4`
+     (`227.82M`, `504.4 img/s`, `1.22667 / 1.26951`), `gqa3` (`226.94M`, `503.1 img/s`, `1.22585 / 1.26897`).
+   - Awaiting maintainer decision on merging `arm/conv-drop-b` (or `arm/conv-gqa3`). Checkpoints pruned.
 
 ## Parked topics (in priority order, one at a time)
 
