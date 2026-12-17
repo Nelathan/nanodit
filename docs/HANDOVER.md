@@ -19,7 +19,7 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
 `2026-12-13-k3-wiener-notaps`), **half-norm weight init `INIT_SCALE = 0.5` + `usuitrack 0.3.1` at `usui_lr = 0.0025`,
 `beta = 0.98`, `rank_fraction = 0.1`, `fallback_lr = 0.0025`** (archive `2026-12-16-usuitrack-v31-and-half-norm-init`),
 **per-group soft-floor RMSNorm on the conv read** (archive `2026-12-16-conv-group-softfloor`, merged `8c8f28d`), and
-**`CONV_GROUP = 64`** (`12` groups/block, `245.52M` params, archive `2026-12-16-conv-group-64`).
+**`CONV_GROUP = 64`** (`12` groups/block, archive `2026-12-16-conv-group-64`), and **conv `conv_in` = C and shared `v` only, `CONV_KV_RATIO = 4`** (`226.94M` params, archive `2026-12-17-conv-drop-b-and-gqa-4to1`).
 
 - **`tiny-dit → nanodit` migration complete (`7738653`):** `/mnt/mars/ai/nanodit`, `/run/media/djg/vel-ssd/nanodit`,
   `/mnt/luna/nanodit`, `wandb_project = "nanodit"` in `configs/trunk-6k.toml` and `configs/a6-1ep.toml`.
@@ -48,7 +48,9 @@ skips** (archive `2026-11-28-remove-mirrored-skips`), **`SplitRMSNorm`** 2-scala
      (`+0.00073 / +0.00103` vs `g64`), `500.8 img/s`, eliminates `t = 0.85` read spiking (`4.08–19.02× → 1.25–1.98×`).
    - GQA-conv (`CONV_KV_RATIO = 2, 3, 4` on `drop-b`): `gqa6` (`229.59M`, `488.8 img/s`, `1.22649 / 1.26960`), `gqa4`
      (`227.82M`, `504.4 img/s`, `1.22667 / 1.26951`), `gqa3` (`226.94M`, `503.1 img/s`, `1.22585 / 1.26897`).
-   - Awaiting maintainer decision on merging `arm/conv-drop-b` (or `arm/conv-gqa3`). Checkpoints pruned.
+   - `arm-v31-conv-g32-gqa4to1` (`ugdfghum`, `222.96M`, `log/2026-12-17-conv-g32-gqa4to1.md`): loss level with `gqa3`, `475.5 img/s`
+     (`groups = 6` conv at `G = 32` is slow). *Decided* (2026-12-17): `drop-b` + 4:1 at `G = 64` (`arm/conv-gqa3`) merged. Next topic:
+     topic-matched sender × receiver local conv (PLAN G10 item 2). Checkpoints pruned.
 
 ## Parked topics (in priority order, one at a time)
 

@@ -265,11 +265,11 @@ Open:
      (`3W → 2W`, `234.90M`, `−10.62M`) at `180 W` ran `500.8 img/s`, held loss (`1.22492 / 1.26882`, `+0.00073 / +0.00103`),
      and eliminated `t = 0.85` read spiking (`4.08–19.02× → 1.25–1.98×`); GQA-conv (`CONV_KV_RATIO = 2, 3, 4` on `drop-b`)
      saved another `5.3–8.0M` params with `gqa3` (`4:1`, `226.94M`, `503.1 img/s`) best at `+0.00093` HO / `+0.00015` LU
-     over `drop-b`. Awaiting maintainer decision on merging `drop-b` (or `gqa3`).
+     over `drop-b`. *Decided* (2026-12-17): `drop-b` + 4:1 at `G = 64` merged (`gqa3`); `G = 32` + 4:1 is level in loss but `−5.5%` speed (`log/2026-12-17-conv-g32-gqa4to1.md`).
   2. **Multi-head topic-matched sender × receiver local conv:** split sender (`B`) and receiver (`C`) into `64`-d or
      `128`-d heads (e.g. 12 topics per patch: what a patch advertises to neighbors vs what it asks from neighbors,
      matched per topic across the 3×3 neighborhood, aligned with `CONV_GROUP = 64`).
-  State: open, active topic (`drop-b` + `gqa6/gqa4/gqa3` measured; awaiting merge decision).
+  State: open, active topic; item 1 closed, item 2 is next.
 
 ---
 
